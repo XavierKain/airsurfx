@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>AirsurfX — fenêtre de vol au bout de la corde</title>
-<meta name="description" content="Pose un point d'ancrage sur la carte satellite, règle la longueur de corde et la direction du vent : AirsurfX affiche la fenêtre de vol (demi-cercle sous le vent).">
+<meta name="description" content="Pose des points d'ancrage sur la carte satellite, règle longueur de corde et direction du vent : AirsurfX affiche les fenêtres de vol (demi-cercles sous le vent), partageables par lien.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   :root{
@@ -43,6 +43,7 @@
   .big{font-size:20px;font-weight:700;color:var(--wind);font-variant-numeric:tabular-nums}
   .msg{font-size:12px;color:var(--muted)}
   .msg.err{color:var(--danger)}
+  .msg.ok{color:var(--ok)}
   .unit{color:var(--muted);font-size:12px}
 
   #searchWrap{position:relative;flex:1;min-width:0}
@@ -52,6 +53,18 @@
   #searchRes div{padding:6px 8px;cursor:pointer;font-size:12px;border-bottom:1px solid var(--grid)}
   #searchRes div:last-child{border-bottom:none}
   #searchRes div:hover{background:#123029}
+
+  /* liste des cordes */
+  #spotList{display:flex;flex-direction:column;gap:4px}
+  .spot-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--edge);
+    border-radius:6px;cursor:pointer;font-size:13px;font-variant-numeric:tabular-nums}
+  .spot-row:hover{background:#123029}
+  .spot-row.sel{border-color:var(--wind);background:#0f2a2e}
+  .spot-row .dot{width:10px;height:10px;border-radius:50%;background:var(--wind);flex:none}
+  .spot-row .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .spot-row .del{background:none;border:none;color:var(--muted);font-size:14px;padding:0 2px}
+  .spot-row .del:hover{color:var(--danger)}
+  .spot-empty{font-size:12px;color:var(--muted);padding:2px 0}
 
   /* cadran boussole */
   #compassWrap{display:flex;gap:12px;align-items:center}
@@ -73,6 +86,11 @@
   /* marqueurs personnalisés */
   .anchor-icon{filter:drop-shadow(0 0 4px #000)}
   .handle-icon{filter:drop-shadow(0 0 3px #000);cursor:grab}
+  .rope-label{background:none;border:none;box-shadow:none}
+  .rope-label span{display:inline-block;transform:translate(-50%,-50%);white-space:nowrap;
+    color:#eafcff;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;
+    text-shadow:0 0 3px #000,0 0 6px #000,0 1px 2px #000}
+  .rope-label.dim span{color:#b8cdd2;font-weight:600;opacity:.85}
 
   /* hint pose ancrage */
   #hint{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:1000;
@@ -119,7 +137,7 @@
   <div id="panel">
     <header>
       <h1>Airsurf<span>X</span></h1>
-      <div class="sub">Fenêtre de vol au bout de la corde — ancrage, corde, vent.</div>
+      <div class="sub">Fenêtres de vol au bout de la corde — ancrages, cordes, vent.</div>
     </header>
 
     <section>
@@ -134,10 +152,19 @@
     </section>
 
     <section>
-      <h2>Corde</h2>
+      <h2>Cordes</h2>
+      <div id="spotList"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="btnShare" class="primary">🔗 Partager la carte</button>
+      </div>
+      <div class="msg" id="shareMsg" style="margin-top:4px"></div>
+    </section>
+
+    <section>
+      <h2>Corde sélectionnée</h2>
       <div class="row">
-        <input id="ropeRange" type="range" min="5" max="500" step="5" value="100">
-        <input id="ropeNum" type="number" min="1" max="5000" step="1" value="100">
+        <input id="ropeRange" type="range" min="100" max="1000" step="10" value="300">
+        <input id="ropeNum" type="number" min="1" max="5000" step="1" value="300">
         <span class="unit">m</span>
       </div>
     </section>
@@ -164,24 +191,21 @@
       <div class="kv"><span class="k">Portée sous le vent</span><span class="v" id="kvDown">—</span></div>
       <div class="kv"><span class="k">Largeur travers</span><span class="v" id="kvWide">—</span></div>
       <div class="kv"><span class="k">Surface</span><span class="v" id="kvArea">—</span></div>
-      <div class="row" style="margin-top:8px">
-        <button id="btnClear">Retirer l'ancrage</button>
-      </div>
     </section>
 
     <details>
       <summary>Comment lire la carte ?</summary>
-      <p>Clique sur la carte pour poser le <b>point d'ancrage</b> de la corde (déplaçable en le faisant glisser, ou en recliquant ailleurs).</p>
-      <p>Le <b>cercle pointillé</b> montre tout ce que la corde peut atteindre. Le <b>demi-cercle rempli</b> est la fenêtre de vol : la moitié située <b>sous le vent</b> de l'ancrage, seule zone où l'aile reste en pression.</p>
-      <p>La <b>poignée ronde</b> au bord du demi-cercle se fait glisser directement sur la carte : elle règle à la fois la longueur de corde et la direction du vent.</p>
-      <p>La flèche orange indique le sens du vent. Réglages mémorisés dans le navigateur.</p>
+      <p>Chaque clic sur la carte pose une <b>corde</b> : un point d'ancrage (déplaçable en le faisant glisser) avec sa longueur et son vent propres.</p>
+      <p>Le <b>cercle pointillé</b> montre tout ce que la corde peut atteindre. Le <b>demi-cercle rempli</b> est la fenêtre de vol : la moitié située <b>sous le vent</b> de l'ancrage, seule zone où l'aile reste en pression. La longueur est écrite sur la carte.</p>
+      <p>Cliquer sur une corde (carte ou liste) la sélectionne : les réglages du panneau s'appliquent à elle, et sa <b>poignée orange</b> se fait glisser pour régler d'un geste longueur et direction du vent.</p>
+      <p><b>Partager la carte</b> copie un lien qui contient toutes les cordes — l'ouvrir restaure exactement la carte.</p>
     </details>
 
     <div class="msg">AirsurfX · imagerie satellite Esri · <a href="https://github.com/XavierKain/airsurfx" style="color:var(--muted)">source</a></div>
   </div>
 
   <div id="map"></div>
-  <div id="hint">Cliquez sur la carte pour poser le <b>point d'ancrage</b></div>
+  <div id="hint">Cliquez sur la carte pour poser une <b>corde</b> (point d'ancrage)</div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -189,20 +213,62 @@
 'use strict';
 
 /* ================= état ================= */
-const LS_KEY = 'airsurfx-v1';
+const LS_KEY = 'airsurfx-v2';
 const state = {
-  anchor: null,          // {lat, lng}
-  rope: 100,             // m
-  wind: 270,             // ° d'où vient le vent (météo)
+  spots: [],             // [{lat, lng, rope, wind}]
+  sel: -1,               // index de la corde sélectionnée
   view: null             // {lat, lng, zoom}
 };
-try {
-  const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
-  if (saved && typeof saved === 'object') Object.assign(state, saved);
-} catch (e) { /* état corrompu → défauts */ }
+
+function loadState(){
+  // 1. lien partagé : #s=lat,lng,rope,wind;…&v=lat,lng,zoom — prioritaire
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('s')){
+    const spots = h.get('s').split(';').map(t => {
+      const [lat, lng, rope, wind] = t.split(',').map(Number);
+      if (![lat,lng,rope,wind].every(Number.isFinite)) return null;
+      return {lat, lng, rope: Math.min(5000, Math.max(1, Math.round(rope))), wind: Math.round(((wind%360)+360)%360)};
+    }).filter(Boolean);
+    if (spots.length){
+      state.spots = spots;
+      state.sel = 0;
+      const v = (h.get('v') || '').split(',').map(Number);
+      if (v.length === 3 && v.every(Number.isFinite)) state.view = {lat:v[0], lng:v[1], zoom:v[2]};
+      return;
+    }
+  }
+  // 2. localStorage v2
+  try {
+    const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if (saved && Array.isArray(saved.spots)){
+      Object.assign(state, saved);
+      state.sel = Math.min(state.sel, state.spots.length - 1);
+      return;
+    }
+  } catch (e) {}
+  // 3. migration v1 (une seule corde)
+  try {
+    const v1 = JSON.parse(localStorage.getItem('airsurfx-v1') || 'null');
+    if (v1 && v1.anchor){
+      state.spots = [{lat:v1.anchor.lat, lng:v1.anchor.lng, rope:v1.rope||300, wind:v1.wind??270}];
+      state.sel = 0;
+    }
+    if (v1 && v1.view) state.view = v1.view;
+  } catch (e) {}
+}
+loadState();
+
+function shareHash(){
+  if (!state.spots.length) return '';
+  const s = state.spots.map(p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)},${p.rope},${p.wind}`).join(';');
+  const v = state.view ? `&v=${state.view.lat},${state.view.lng},${state.view.zoom}` : '';
+  return `#s=${s}${v}`;
+}
 
 function persist(){
   try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}
+  // l'URL reflète toujours la carte courante → copier la barre d'adresse suffit
+  history.replaceState(null, '', location.pathname + location.search + shareHash());
 }
 
 /* ================= géométrie sphérique ================= */
@@ -233,6 +299,8 @@ const norm360 = d => ((d % 360) + 360) % 360;
 const CARDS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
 const cardinal = deg => CARDS[Math.round(norm360(deg)/22.5) % 16];
 
+const selSpot = () => state.sel >= 0 ? state.spots[state.sel] : null;
+
 /* ================= carte ================= */
 const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
   maxZoom: 19, attribution: 'Imagerie © Esri & partenaires'
@@ -248,19 +316,28 @@ const map = L.map('map', {
 L.control.layers({'Satellite': sat, 'Plan (OSM)': osm}, null, {position:'topright'}).addTo(map);
 L.control.scale({imperial:false}).addTo(map);
 
+// vue initiale d'un lien partagé sans &v : cadrer toutes les cordes
+if (!state.view && state.spots.length){
+  const b = L.latLngBounds(state.spots.map(p => [p.lat, p.lng]));
+  state.spots.forEach(p => { b.extend(dest(p.lat, p.lng, 0, p.rope)); b.extend(dest(p.lat, p.lng, 180, p.rope));
+                             b.extend(dest(p.lat, p.lng, 90, p.rope)); b.extend(dest(p.lat, p.lng, 270, p.rope)); });
+  map.fitBounds(b.pad(0.12));
+}
+
 map.on('moveend', () => {
   const c = map.getCenter();
   state.view = {lat: +c.lat.toFixed(5), lng: +c.lng.toFixed(5), zoom: map.getZoom()};
   persist();
 });
 
-/* ================= couches de la fenêtre de vol ================= */
-const zoneLayer = L.layerGroup().addTo(map);
-let anchorMarker = null, handleMarker = null;
+/* ================= couches ================= */
+const zoneLayer = L.layerGroup().addTo(map);    // cercles, demi-cercles, flèches, étiquettes
+let anchorMarkers = [];                          // un par corde
+let handleMarker = null;                         // poignée de la corde sélectionnée
 
-const anchorIcon = L.divIcon({
+const anchorIcon = sel => L.divIcon({
   className: 'anchor-icon',
-  html: '<svg width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#12201c" stroke="#43ccd6" stroke-width="2"/><circle cx="13" cy="13" r="3.2" fill="#43ccd6"/></svg>',
+  html: `<svg width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#12201c" stroke="${sel?'#43ccd6':'#7f958d'}" stroke-width="2"/><circle cx="13" cy="13" r="3.2" fill="${sel?'#43ccd6':'#7f958d'}"/></svg>`,
   iconSize: [26,26], iconAnchor: [13,13]
 });
 const handleIcon = L.divIcon({
@@ -269,113 +346,155 @@ const handleIcon = L.divIcon({
   iconSize: [20,20], iconAnchor: [10,10]
 });
 
-// demi-cercle sous le vent : polygone ancrage → arc (downwind−90 … downwind+90)
-function semicirclePoints(){
-  const {lat, lng} = state.anchor;
-  const down = norm360(state.wind + 180);
-  const pts = [[lat, lng]];
-  for (let a = -90; a <= 90; a += 3)
-    pts.push(dest(lat, lng, down + a, state.rope));
-  return pts;
-}
-
-function circlePoints(){
-  const {lat, lng} = state.anchor;
-  const pts = [];
-  for (let a = 0; a < 360; a += 4) pts.push(dest(lat, lng, a, state.rope));
-  return pts;
-}
-
-function windArrow(){
-  // flèche orange en amont du cercle, pointant vers l'ancrage (sens du vent)
-  const {lat, lng} = state.anchor;
-  const tail = dest(lat, lng, state.wind, state.rope * 1.35);
-  const tip  = dest(lat, lng, state.wind, state.rope * 1.06);
-  const head = Math.max(state.rope * 0.09, 3);
-  const h1 = dest(tip[0], tip[1], state.wind + 32, head);
-  const h2 = dest(tip[0], tip[1], state.wind - 32, head);
-  return [[tail, tip], [h1, tip, h2]];
-}
-
-function redraw(){
-  zoneLayer.clearLayers();
-  const hasAnchor = !!state.anchor;
-  document.getElementById('hint').style.display = hasAnchor ? 'none' : '';
-  if (!hasAnchor){
-    if (anchorMarker){ map.removeLayer(anchorMarker); anchorMarker = null; }
-    if (handleMarker){ map.removeLayer(handleMarker); handleMarker = null; }
-    updateReadouts();
-    return;
-  }
-  const {lat, lng} = state.anchor;
-  const down = norm360(state.wind + 180);
-
-  // cercle complet (portée totale de la corde)
-  L.polygon(circlePoints(), {
-    color:'#e9efeb', weight:1.2, opacity:.55, dashArray:'6 7', fill:false, interactive:false
-  }).addTo(zoneLayer);
-
-  // demi-cercle sous le vent = fenêtre de vol
-  L.polygon(semicirclePoints(), {
-    color:'#43ccd6', weight:2, opacity:.95,
-    fillColor:'#43ccd6', fillOpacity:.22, interactive:false
-  }).addTo(zoneLayer);
-
-  // axe du vent à travers la fenêtre (repère visuel)
-  L.polyline([[lat,lng], dest(lat, lng, down, state.rope)], {
-    color:'#43ccd6', weight:1, opacity:.5, dashArray:'2 6', interactive:false
-  }).addTo(zoneLayer);
-
-  // flèche de vent
-  const [shaft, head] = windArrow();
-  L.polyline(shaft, {color:'#f2a23d', weight:3, opacity:.95, interactive:false}).addTo(zoneLayer);
-  L.polyline(head,  {color:'#f2a23d', weight:3, opacity:.95, interactive:false}).addTo(zoneLayer);
-
-  // marqueur d'ancrage
-  if (!anchorMarker){
-    anchorMarker = L.marker([lat,lng], {icon:anchorIcon, draggable:true, title:"Point d'ancrage"}).addTo(map);
-    anchorMarker.on('drag', e => {
-      const p = e.target.getLatLng();
-      state.anchor = {lat:+p.lat.toFixed(6), lng:+p.lng.toFixed(6)};
-      redraw();
-    });
-    anchorMarker.on('dragend', persist);
-  } else anchorMarker.setLatLng([lat,lng]);
-
-  // poignée : bord du demi-cercle dans l'axe sous le vent
-  const hp = dest(lat, lng, down, state.rope);
-  if (!handleMarker){
-    handleMarker = L.marker(hp, {icon:handleIcon, draggable:true, title:'Corde + vent'}).addTo(map);
-    handleMarker.on('drag', e => {
-      const p = e.target.getLatLng();
-      const {dist, brg} = distBearing(state.anchor, {lat:p.lat, lng:p.lng});
-      state.rope = Math.max(1, Math.round(dist));
-      state.wind = Math.round(norm360(brg + 180));
-      syncInputs();
-      redraw();
-    });
-    handleMarker.on('dragend', persist);
-  } else handleMarker.setLatLng(hp);
-
-  updateReadouts();
-}
-
-/* ================= lectures ================= */
-const fmtM = m => m >= 1000 ? (m/1000).toFixed(2).replace('.',',') + ' km' : Math.round(m) + ' m';
+const fmtM = m => m >= 1000 ? (m/1000).toFixed(2).replace(/\.?0*$/,'').replace('.',',') + ' km' : Math.round(m) + ' m';
 function fmtArea(m2){
   if (m2 >= 10000) return (m2/10000).toFixed(2).replace('.',',') + ' ha';
   return Math.round(m2).toLocaleString('fr-FR') + ' m²';
 }
 
+function drawSpotZone(p, sel){
+  const down = norm360(p.wind + 180);
+  const circle = [], arc = [[p.lat, p.lng]];
+  for (let a = 0; a < 360; a += 4) circle.push(dest(p.lat, p.lng, a, p.rope));
+  for (let a = -90; a <= 90; a += 3) arc.push(dest(p.lat, p.lng, down + a, p.rope));
+
+  // cercle complet (portée totale de la corde)
+  L.polygon(circle, {
+    color:'#e9efeb', weight: sel?1.2:1, opacity: sel?.55:.3, dashArray:'6 7', fill:false, interactive:false
+  }).addTo(zoneLayer);
+
+  // demi-cercle sous le vent = fenêtre de vol
+  L.polygon(arc, {
+    color:'#43ccd6', weight: sel?2:1.4, opacity: sel?.95:.55,
+    fillColor:'#43ccd6', fillOpacity: sel?.22:.10, interactive:false
+  }).addTo(zoneLayer);
+
+  // axe du vent à travers la fenêtre (repère visuel)
+  L.polyline([[p.lat,p.lng], dest(p.lat, p.lng, down, p.rope)], {
+    color:'#43ccd6', weight:1, opacity: sel?.5:.3, dashArray:'2 6', interactive:false
+  }).addTo(zoneLayer);
+
+  // flèche de vent en amont, pointant vers l'ancrage
+  const tail = dest(p.lat, p.lng, p.wind, p.rope * 1.35);
+  const tip  = dest(p.lat, p.lng, p.wind, p.rope * 1.06);
+  const hl = Math.max(p.rope * 0.09, 3);
+  const h1 = dest(tip[0], tip[1], p.wind + 32, hl);
+  const h2 = dest(tip[0], tip[1], p.wind - 32, hl);
+  const aOp = sel ? .95 : .5;
+  L.polyline([tail, tip], {color:'#f2a23d', weight: sel?3:2, opacity:aOp, interactive:false}).addTo(zoneLayer);
+  L.polyline([h1, tip, h2], {color:'#f2a23d', weight: sel?3:2, opacity:aOp, interactive:false}).addTo(zoneLayer);
+
+  // étiquette de longueur : au milieu du rayon sous le vent
+  const mid = dest(p.lat, p.lng, down, p.rope * 0.52);
+  L.marker(mid, {
+    icon: L.divIcon({className:'rope-label' + (sel?'':' dim'), html:`<span>${fmtM(p.rope)}</span>`, iconSize:[0,0]}),
+    interactive:false, keyboard:false
+  }).addTo(zoneLayer);
+}
+
+function redrawZones(){
+  zoneLayer.clearLayers();
+  state.spots.forEach((p, i) => drawSpotZone(p, i === state.sel));
+  document.getElementById('hint').style.display = state.spots.length ? 'none' : '';
+  positionHandle();
+  updateReadouts();
+}
+
+function positionHandle(){
+  const p = selSpot();
+  if (!p){
+    if (handleMarker){ map.removeLayer(handleMarker); handleMarker = null; }
+    return;
+  }
+  const hp = dest(p.lat, p.lng, norm360(p.wind + 180), p.rope);
+  if (!handleMarker){
+    handleMarker = L.marker(hp, {icon:handleIcon, draggable:true, title:'Corde + vent', zIndexOffset:800}).addTo(map);
+    handleMarker.on('drag', e => {
+      const p2 = selSpot(); if (!p2) return;
+      const q = e.target.getLatLng();
+      const {dist, brg} = distBearing(p2, {lat:q.lat, lng:q.lng});
+      p2.rope = Math.min(5000, Math.max(1, Math.round(dist)));
+      p2.wind = Math.round(norm360(brg + 180));
+      syncInputs(); redrawZones(); renderSpotList();
+    });
+    handleMarker.on('dragend', persist);
+  } else handleMarker.setLatLng(hp);
+}
+
+// (re)crée tous les marqueurs d'ancrage — à appeler quand la liste ou la sélection change
+function renderMarkers(){
+  anchorMarkers.forEach(m => map.removeLayer(m));
+  anchorMarkers = state.spots.map((p, i) => {
+    const m = L.marker([p.lat, p.lng], {
+      icon: anchorIcon(i === state.sel), draggable: true,
+      title: `Corde ${i+1} — ${fmtM(p.rope)}`, zIndexOffset: i === state.sel ? 700 : 400
+    }).addTo(map);
+    m.on('click', () => selectSpot(i));
+    m.on('dragstart', () => { if (state.sel !== i) selectSpot(i); });
+    m.on('drag', e => {
+      const q = e.target.getLatLng();
+      p.lat = +q.lat.toFixed(6); p.lng = +q.lng.toFixed(6);
+      redrawZones();
+    });
+    m.on('dragend', () => { persist(); renderSpotList(); });
+    return m;
+  });
+}
+
+function selectSpot(i){
+  state.sel = i;
+  renderMarkers(); redrawZones(); renderSpotList(); syncInputs(); persist();
+}
+
+function addSpot(lat, lng){
+  const prev = selSpot() || state.spots[state.spots.length-1];
+  state.spots.push({
+    lat: +lat.toFixed(6), lng: +lng.toFixed(6),
+    rope: prev ? prev.rope : 300,
+    wind: prev ? prev.wind : 270
+  });
+  selectSpot(state.spots.length - 1);
+}
+
+function deleteSpot(i){
+  state.spots.splice(i, 1);
+  if (state.sel >= state.spots.length) state.sel = state.spots.length - 1;
+  renderMarkers(); redrawZones(); renderSpotList(); syncInputs(); persist();
+}
+
+/* ================= liste des cordes ================= */
+const spotList = document.getElementById('spotList');
+function renderSpotList(){
+  spotList.innerHTML = '';
+  if (!state.spots.length){
+    spotList.innerHTML = '<div class="spot-empty">Aucune corde — cliquez sur la carte pour en poser une.</div>';
+    return;
+  }
+  state.spots.forEach((p, i) => {
+    const row = document.createElement('div');
+    row.className = 'spot-row' + (i === state.sel ? ' sel' : '');
+    row.innerHTML = `<span class="dot" style="background:${i===state.sel?'#43ccd6':'#7f958d'}"></span>` +
+      `<span class="lbl">Corde ${i+1} — ${fmtM(p.rope)} · vent ${p.wind}° ${cardinal(p.wind)}</span>` +
+      `<button class="del" title="Supprimer">✕</button>`;
+    row.addEventListener('click', e => {
+      if (e.target.classList.contains('del')){ deleteSpot(i); return; }
+      selectSpot(i);
+      map.panTo([p.lat, p.lng]);
+    });
+    spotList.appendChild(row);
+  });
+}
+
+/* ================= lectures ================= */
 function updateReadouts(){
-  const a = state.anchor;
-  document.getElementById('kvAnchor').textContent = a ? a.lat.toFixed(5) + ', ' + a.lng.toFixed(5) : '—';
-  document.getElementById('kvRope').textContent = fmtM(state.rope);
-  document.getElementById('kvDown').textContent = a ? fmtM(state.rope) : '—';
-  document.getElementById('kvWide').textContent = a ? fmtM(state.rope*2) : '—';
-  document.getElementById('kvArea').textContent = a ? fmtArea(Math.PI*state.rope*state.rope/2) : '—';
-  document.getElementById('windBig').textContent = state.wind + '° · ' + cardinal(state.wind);
-  document.getElementById('mbRead').textContent = state.rope + ' m · vent ' + state.wind + '° ' + cardinal(state.wind);
+  const p = selSpot();
+  document.getElementById('kvAnchor').textContent = p ? p.lat.toFixed(5) + ', ' + p.lng.toFixed(5) : '—';
+  document.getElementById('kvRope').textContent = p ? fmtM(p.rope) : '—';
+  document.getElementById('kvDown').textContent = p ? fmtM(p.rope) : '—';
+  document.getElementById('kvWide').textContent = p ? fmtM(p.rope*2) : '—';
+  document.getElementById('kvArea').textContent = p ? fmtArea(Math.PI*p.rope*p.rope/2) : '—';
+  document.getElementById('windBig').textContent = p ? p.wind + '° · ' + cardinal(p.wind) : '—';
+  document.getElementById('mbRead').textContent = p ? fmtM(p.rope) + ' · vent ' + p.wind + '° ' + cardinal(p.wind) : '—';
   drawCompass();
 }
 
@@ -383,6 +502,7 @@ function updateReadouts(){
 const compass = document.getElementById('compass');
 function drawCompass(){
   const c = 64, r = 56;
+  const wind = selSpot() ? selSpot().wind : +document.getElementById('windNum').value || 0;
   // point sur le cadran : cap deg (0 = N, sens horaire), rayon rad
   const P = (deg, rad) => ({x: c + rad*Math.sin(deg*D2R), y: c - rad*Math.cos(deg*D2R)});
   let ticks = '';
@@ -391,10 +511,9 @@ function drawCompass(){
     const o = P(a, r), i = P(a, r - (big?9:5));
     ticks += `<line x1="${o.x}" y1="${o.y}" x2="${i.x}" y2="${i.y}" stroke="${big?'#7f958d':'#42544d'}" stroke-width="${big?2:1}"/>`;
   }
-  const w = state.wind;
-  const tail = P(w, r-13), tip = P(w+180, r-13);       // flèche traversante : vient de w, pointe vers w+180
+  const tail = P(wind, r-13), tip = P(wind+180, r-13);   // flèche traversante : vient de wind, pointe vers wind+180
   const head = ang => ({x: tip.x + 9*Math.sin(ang*D2R), y: tip.y - 9*Math.cos(ang*D2R)});
-  const a1 = norm360(w+180), h1 = head(a1+150), h2 = head(a1-150);
+  const a1 = norm360(wind+180), h1 = head(a1+150), h2 = head(a1-150);
   compass.innerHTML =
     `<circle cx="${c}" cy="${c}" r="${r}" fill="#0e1a16" stroke="#1e332d" stroke-width="2"/>` +
     ticks +
@@ -408,12 +527,13 @@ function drawCompass(){
 }
 
 function compassPick(ev){
+  const p = selSpot(); if (!p) return;
   const rect = compass.getBoundingClientRect();
   const x = ev.clientX - rect.left - rect.width/2;
   const y = ev.clientY - rect.top - rect.height/2;
   if (x === 0 && y === 0) return;
-  state.wind = Math.round(norm360(Math.atan2(x, -y)*R2D));
-  syncInputs(); redraw();
+  p.wind = Math.round(norm360(Math.atan2(x, -y)*R2D));
+  syncInputs(); redrawZones(); renderSpotList();
 }
 let compassDrag = false;
 compass.addEventListener('pointerdown', ev => { compassDrag = true; compass.setPointerCapture(ev.pointerId); compassPick(ev); });
@@ -426,30 +546,51 @@ const ropeNum   = document.getElementById('ropeNum');
 const windNum   = document.getElementById('windNum');
 
 function syncInputs(){
-  ropeRange.value = Math.min(500, Math.max(5, state.rope));
-  ropeNum.value = state.rope;
-  windNum.value = state.wind;
+  const p = selSpot();
+  if (!p) return;
+  ropeRange.value = Math.min(1000, Math.max(100, p.rope));
+  ropeNum.value = p.rope;
+  windNum.value = p.wind;
 }
 
 ropeRange.addEventListener('input', () => {
-  state.rope = +ropeRange.value; ropeNum.value = state.rope; redraw(); });
+  const p = selSpot(); if (!p) return;
+  p.rope = +ropeRange.value; ropeNum.value = p.rope;
+  redrawZones(); renderSpotList();
+});
 ropeRange.addEventListener('change', persist);
 ropeNum.addEventListener('input', () => {
+  const p = selSpot(); if (!p) return;
   const v = Math.round(+ropeNum.value);
-  if (Number.isFinite(v) && v >= 1){ state.rope = Math.min(5000, v); ropeRange.value = Math.min(500, Math.max(5, v)); redraw(); persist(); }
+  if (Number.isFinite(v) && v >= 1){
+    p.rope = Math.min(5000, v);
+    ropeRange.value = Math.min(1000, Math.max(100, v));
+    redrawZones(); renderSpotList(); persist();
+  }
 });
 windNum.addEventListener('input', () => {
+  const p = selSpot(); if (!p) return;
   const v = Math.round(+windNum.value);
-  if (Number.isFinite(v)){ state.wind = norm360(v); redraw(); persist(); }
+  if (Number.isFinite(v)){ p.wind = norm360(v); redrawZones(); renderSpotList(); persist(); }
 });
 
-map.on('click', e => {
-  state.anchor = {lat:+e.latlng.lat.toFixed(6), lng:+e.latlng.lng.toFixed(6)};
-  redraw(); persist();
-});
+map.on('click', e => addSpot(e.latlng.lat, e.latlng.lng));
 
-document.getElementById('btnClear').addEventListener('click', () => {
-  state.anchor = null; redraw(); persist();
+/* partage */
+document.getElementById('btnShare').addEventListener('click', async () => {
+  const msg = document.getElementById('shareMsg');
+  if (!state.spots.length){ msg.textContent = 'Posez au moins une corde d\'abord.'; msg.className = 'msg err'; return; }
+  persist();
+  const url = location.href;
+  try {
+    await navigator.clipboard.writeText(url);
+    msg.textContent = 'Lien copié ✓ — il contient toutes les cordes.';
+    msg.className = 'msg ok';
+  } catch (e) {
+    window.prompt('Copier le lien de la carte :', url);
+    msg.textContent = '';
+  }
+  setTimeout(() => { msg.textContent = ''; }, 5000);
 });
 
 /* géolocalisation */
@@ -506,11 +647,11 @@ backdrop.addEventListener('click', () => {
 });
 
 /* ================= init ================= */
+renderMarkers();
+renderSpotList();
 syncInputs();
-redraw();
-if (state.anchor && !state.view){
-  map.setView([state.anchor.lat, state.anchor.lng], 15);
-}
+redrawZones();
+persist();
 </script>
 </body>
 </html>
