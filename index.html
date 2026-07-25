@@ -201,7 +201,7 @@
       <summary>Comment lire la carte ?</summary>
       <p>Chaque clic sur la carte pose une <b>corde</b> : un point d'ancrage (déplaçable en le faisant glisser) avec sa longueur et son vent propres.</p>
       <p>Le <b>cercle pointillé</b> montre tout ce que la corde peut atteindre. Le <b>demi-cercle rempli</b> est la fenêtre de vol : la moitié située <b>sous le vent</b> de l'ancrage, seule zone où l'aile reste en pression. La longueur est écrite sur la carte.</p>
-      <p>Cliquer sur une corde (carte ou liste) la sélectionne : les réglages du panneau s'appliquent à elle, et sa <b>poignée orange</b> se fait glisser pour régler d'un geste longueur et direction du vent. Le <b>✎</b> (ou un double-clic sur la ligne) renomme la corde.</p>
+      <p>Cliquer sur une corde (carte ou liste) la sélectionne. Deux poignées apparaissent alors : le <b>point cyan</b> sur l'arc règle la <b>longueur</b> de la corde, la <b>flèche orange</b> en amont oriente le <b>vent</b>. Le <b>✎</b> (ou un double-clic sur la ligne) renomme la corde.</p>
       <p><b>Partager la carte</b> copie un lien qui contient toutes les cordes — l'ouvrir restaure exactement la carte.</p>
     </details>
 
@@ -343,17 +343,25 @@ map.on('moveend', () => {
 /* ================= couches ================= */
 const zoneLayer = L.layerGroup().addTo(map);    // cercles, demi-cercles, flèches, étiquettes
 let anchorMarkers = [];                          // un par corde
-let handleMarker = null;                         // poignée de la corde sélectionnée
+let zoneItems = [];                              // couches Leaflet par corde, pour maj en place
+let ropeHandle = null, windHandle = null;        // poignées de la corde sélectionnée
 
 const anchorIcon = sel => L.divIcon({
   className: 'anchor-icon',
   html: `<svg width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#12201c" stroke="${sel?'#43ccd6':'#7f958d'}" stroke-width="2"/><circle cx="13" cy="13" r="3.2" fill="${sel?'#43ccd6':'#7f958d'}"/></svg>`,
   iconSize: [26,26], iconAnchor: [13,13]
 });
-const handleIcon = L.divIcon({
+// poignée cyan sur l'arc : règle la longueur de corde
+const ropeHandleIcon = L.divIcon({
   className: 'handle-icon',
-  html: '<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#f2a23d" stroke="#0c1311" stroke-width="2"/></svg>',
+  html: '<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#43ccd6" stroke="#0c1311" stroke-width="2"/></svg>',
   iconSize: [20,20], iconAnchor: [10,10]
+});
+// poignée orange au bout de la flèche : oriente le vent
+const windHandleIcon = L.divIcon({
+  className: 'handle-icon',
+  html: '<svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#f2a23d" stroke="#0c1311" stroke-width="2"/><path d="M12 6 L12 18 M12 6 L9 10 M12 6 L15 10" stroke="#0c1311" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  iconSize: [24,24], iconAnchor: [12,12]
 });
 
 const fmtM = m => m >= 1000 ? (m/1000).toFixed(2).replace(/\.?0*$/,'').replace('.',',') + ' km' : Math.round(m) + ' m';
@@ -362,74 +370,100 @@ function fmtArea(m2){
   return Math.round(m2).toLocaleString('fr-FR') + ' m²';
 }
 
-function drawSpotZone(p, sel, idx){
+// géométrie d'une corde : tous les tracés, calculés une fois
+function computeZone(p){
   const down = norm360(p.wind + 180);
   const circle = [], arc = [[p.lat, p.lng]];
   for (let a = 0; a < 360; a += 4) circle.push(dest(p.lat, p.lng, a, p.rope));
   for (let a = -90; a <= 90; a += 3) arc.push(dest(p.lat, p.lng, down + a, p.rope));
-
-  // cercle complet (portée totale de la corde)
-  L.polygon(circle, {
-    color:'#e9efeb', weight: sel?1.2:1, opacity: sel?.55:.3, dashArray:'6 7', fill:false, interactive:false
-  }).addTo(zoneLayer);
-
-  // demi-cercle sous le vent = fenêtre de vol
-  L.polygon(arc, {
-    color:'#43ccd6', weight: sel?2:1.4, opacity: sel?.95:.55,
-    fillColor:'#43ccd6', fillOpacity: sel?.22:.10, interactive:false
-  }).addTo(zoneLayer);
-
-  // axe du vent à travers la fenêtre (repère visuel)
-  L.polyline([[p.lat,p.lng], dest(p.lat, p.lng, down, p.rope)], {
-    color:'#43ccd6', weight:1, opacity: sel?.5:.3, dashArray:'2 6', interactive:false
-  }).addTo(zoneLayer);
-
-  // flèche de vent en amont, pointant vers l'ancrage
+  const axis = [[p.lat, p.lng], dest(p.lat, p.lng, down, p.rope)];
   const tail = dest(p.lat, p.lng, p.wind, p.rope * 1.35);
   const tip  = dest(p.lat, p.lng, p.wind, p.rope * 1.06);
   const hl = Math.max(p.rope * 0.09, 3);
   const h1 = dest(tip[0], tip[1], p.wind + 32, hl);
   const h2 = dest(tip[0], tip[1], p.wind - 32, hl);
-  const aOp = sel ? .95 : .5;
-  L.polyline([tail, tip], {color:'#f2a23d', weight: sel?3:2, opacity:aOp, interactive:false}).addTo(zoneLayer);
-  L.polyline([h1, tip, h2], {color:'#f2a23d', weight: sel?3:2, opacity:aOp, interactive:false}).addTo(zoneLayer);
-
-  // étiquette : nom (si défini) + longueur, au milieu du rayon sous le vent
   const mid = dest(p.lat, p.lng, down, p.rope * 0.52);
+  return {circle, arc, axis, arrowLine:[tail, tip], arrowHead:[h1, tip, h2], mid};
+}
+
+function labelIcon(p, sel){
   const nameLine = p.name ? `<small>${esc(p.name)}</small>` : '';
-  L.marker(mid, {
-    icon: L.divIcon({className:'rope-label' + (sel?'':' dim'), html:`<span>${nameLine}${fmtM(p.rope)}</span>`, iconSize:[0,0]}),
-    interactive:false, keyboard:false
-  }).addTo(zoneLayer);
+  return L.divIcon({className:'rope-label' + (sel?'':' dim'), html:`<span>${nameLine}${fmtM(p.rope)}</span>`, iconSize:[0,0]});
+}
+
+function drawSpotZone(p, sel, idx){
+  const g = computeZone(p);
+  const aOp = sel ? .95 : .5;
+  const item = {
+    // cercle complet (portée totale de la corde)
+    circle: L.polygon(g.circle, {color:'#e9efeb', weight: sel?1.2:1, opacity: sel?.55:.3, dashArray:'6 7', fill:false, interactive:false}).addTo(zoneLayer),
+    // demi-cercle sous le vent = fenêtre de vol
+    arc: L.polygon(g.arc, {color:'#43ccd6', weight: sel?2:1.4, opacity: sel?.95:.55, fillColor:'#43ccd6', fillOpacity: sel?.22:.10, interactive:false}).addTo(zoneLayer),
+    // axe du vent à travers la fenêtre (repère visuel)
+    axis: L.polyline(g.axis, {color:'#43ccd6', weight:1, opacity: sel?.5:.3, dashArray:'2 6', interactive:false}).addTo(zoneLayer),
+    // flèche de vent en amont, pointant vers l'ancrage
+    arrowLine: L.polyline(g.arrowLine, {color:'#f2a23d', weight: sel?3:2, opacity:aOp, interactive:false}).addTo(zoneLayer),
+    arrowHead: L.polyline(g.arrowHead, {color:'#f2a23d', weight: sel?3:2, opacity:aOp, interactive:false}).addTo(zoneLayer),
+    // étiquette : nom (si défini) + longueur, au milieu du rayon sous le vent
+    label: L.marker(g.mid, {icon: labelIcon(p, sel), interactive:false, keyboard:false}).addTo(zoneLayer)
+  };
+  zoneItems[idx] = item;
+}
+
+// maj en place d'une corde (drag / curseurs) — sans tout reconstruire → fluide
+function updateSpotZone(idx){
+  const p = state.spots[idx], it = zoneItems[idx];
+  if (!p || !it) return;
+  const g = computeZone(p);
+  it.circle.setLatLngs(g.circle);
+  it.arc.setLatLngs(g.arc);
+  it.axis.setLatLngs(g.axis);
+  it.arrowLine.setLatLngs(g.arrowLine);
+  it.arrowHead.setLatLngs(g.arrowHead);
+  it.label.setLatLng(g.mid);
+  it.label.setIcon(labelIcon(p, idx === state.sel));
 }
 
 function redrawZones(){
   zoneLayer.clearLayers();
+  zoneItems = [];
   state.spots.forEach((p, i) => drawSpotZone(p, i === state.sel, i));
   document.getElementById('hint').style.display = state.spots.length ? 'none' : '';
-  positionHandle();
+  positionHandles();
   updateReadouts();
 }
 
-function positionHandle(){
+function positionHandles(){
   const p = selSpot();
   if (!p){
-    if (handleMarker){ map.removeLayer(handleMarker); handleMarker = null; }
+    if (ropeHandle){ map.removeLayer(ropeHandle); ropeHandle = null; }
+    if (windHandle){ map.removeLayer(windHandle); windHandle = null; }
     return;
   }
-  const hp = dest(p.lat, p.lng, norm360(p.wind + 180), p.rope);
-  if (!handleMarker){
-    handleMarker = L.marker(hp, {icon:handleIcon, draggable:true, title:'Corde + vent', zIndexOffset:800}).addTo(map);
-    handleMarker.on('drag', e => {
+  const ropePos = dest(p.lat, p.lng, norm360(p.wind + 180), p.rope);   // milieu de l'arc sous le vent
+  const windPos = dest(p.lat, p.lng, p.wind, p.rope * 1.35);           // bout de la flèche, en amont
+
+  if (!ropeHandle){
+    ropeHandle = L.marker(ropePos, {icon:ropeHandleIcon, draggable:true, title:'Longueur de la corde', zIndexOffset:800}).addTo(map);
+    ropeHandle.on('drag', e => {
       const p2 = selSpot(); if (!p2) return;
-      const q = e.target.getLatLng();
-      const {dist, brg} = distBearing(p2, {lat:q.lat, lng:q.lng});
+      const {dist} = distBearing(p2, e.target.getLatLng());
       p2.rope = Math.min(5000, Math.max(1, Math.round(dist)));
-      p2.wind = Math.round(norm360(brg + 180));
-      syncInputs(); redrawZones(); renderSpotList();
+      updateSpotZone(state.sel); syncInputs(); updateReadouts(); positionHandles();
     });
-    handleMarker.on('dragend', persist);
-  } else handleMarker.setLatLng(hp);
+    ropeHandle.on('dragend', () => { persist(); renderSpotList(); });
+  } else ropeHandle.setLatLng(ropePos);
+
+  if (!windHandle){
+    windHandle = L.marker(windPos, {icon:windHandleIcon, draggable:true, title:'Direction du vent', zIndexOffset:810}).addTo(map);
+    windHandle.on('drag', e => {
+      const p2 = selSpot(); if (!p2) return;
+      const {brg} = distBearing(p2, e.target.getLatLng());   // le vent vient de la direction ancrage → poignée
+      p2.wind = Math.round(norm360(brg));
+      updateSpotZone(state.sel); syncInputs(); updateReadouts(); positionHandles();
+    });
+    windHandle.on('dragend', () => { persist(); renderSpotList(); });
+  } else windHandle.setLatLng(windPos);
 }
 
 // (re)crée tous les marqueurs d'ancrage — à appeler quand la liste ou la sélection change
@@ -445,7 +479,9 @@ function renderMarkers(){
     m.on('drag', e => {
       const q = e.target.getLatLng();
       p.lat = +q.lat.toFixed(6); p.lng = +q.lng.toFixed(6);
-      redrawZones();
+      updateSpotZone(i);
+      if (i === state.sel) positionHandles();
+      updateReadouts();
     });
     m.on('dragend', () => { persist(); renderSpotList(); });
     return m;
@@ -575,12 +611,12 @@ function compassPick(ev){
   const y = ev.clientY - rect.top - rect.height/2;
   if (x === 0 && y === 0) return;
   p.wind = Math.round(norm360(Math.atan2(x, -y)*R2D));
-  syncInputs(); redrawZones(); renderSpotList();
+  syncInputs(); updateSpotZone(state.sel); positionHandles(); updateReadouts();
 }
 let compassDrag = false;
 compass.addEventListener('pointerdown', ev => { compassDrag = true; compass.setPointerCapture(ev.pointerId); compassPick(ev); });
 compass.addEventListener('pointermove', ev => { if (compassDrag) compassPick(ev); });
-compass.addEventListener('pointerup',   () => { compassDrag = false; persist(); });
+compass.addEventListener('pointerup',   () => { compassDrag = false; persist(); renderSpotList(); });
 
 /* ================= contrôles ================= */
 const ropeRange = document.getElementById('ropeRange');
@@ -598,22 +634,22 @@ function syncInputs(){
 ropeRange.addEventListener('input', () => {
   const p = selSpot(); if (!p) return;
   p.rope = +ropeRange.value; ropeNum.value = p.rope;
-  redrawZones(); renderSpotList();
+  updateSpotZone(state.sel); positionHandles(); updateReadouts();
 });
-ropeRange.addEventListener('change', persist);
+ropeRange.addEventListener('change', () => { persist(); renderSpotList(); });
 ropeNum.addEventListener('input', () => {
   const p = selSpot(); if (!p) return;
   const v = Math.round(+ropeNum.value);
   if (Number.isFinite(v) && v >= 1){
     p.rope = Math.min(5000, v);
     ropeRange.value = Math.min(1000, Math.max(100, v));
-    redrawZones(); renderSpotList(); persist();
+    updateSpotZone(state.sel); positionHandles(); updateReadouts(); renderSpotList(); persist();
   }
 });
 windNum.addEventListener('input', () => {
   const p = selSpot(); if (!p) return;
   const v = Math.round(+windNum.value);
-  if (Number.isFinite(v)){ p.wind = norm360(v); redrawZones(); renderSpotList(); persist(); }
+  if (Number.isFinite(v)){ p.wind = norm360(v); updateSpotZone(state.sel); positionHandles(); updateReadouts(); renderSpotList(); persist(); }
 });
 
 map.on('click', e => addSpot(e.latlng.lat, e.latlng.lng));
