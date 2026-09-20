@@ -5,14 +5,16 @@
 import { state, loadLocal, save, snapshot, decodeShare, applyWing, setSuspended,
          mergeDocs, applyMerged, selRope, newId } from './store.js';
 import * as sync from './sync.js';
-import { map, fitAll, flyToRope, arm } from './map.js';
+import { map, fitAll, flyToRope, disarm } from './map.js';
 import { refresh, renderSync, runSync, collapse, setHint } from './ui.js';
 import { bus } from './bus.js';
+import { t, applyStatic } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 const cleanUrl = () => history.replaceState(null, '', location.pathname + location.search);
 
 /* ---------- état local ---------- */
+applyStatic();                      // la langue avant tout affichage
 loadLocal();
 if (!state.glide.vx) applyWing();
 
@@ -26,8 +28,7 @@ function enterSharedMode(backup) {
   mine = backup;                       // capturé AVANT que decodeShare n'écrase l'état
   setSuspended(true);
   $('shared').classList.remove('hide');
-  $('sharedText').innerHTML =
-    `<b>${state.ropes.length} corde(s) partagée(s)</b> — ton carnet n'est pas modifié.`;
+  $('sharedText').innerHTML = t('share.received', { n: state.ropes.length });
   refresh();
   setTimeout(fitAll, 60);
 }
@@ -125,8 +126,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 /* ---------- confort ---------- */
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  arm.addRope = false; arm.target = false;
-  document.querySelectorAll('.armed').forEach(b => b.classList.remove('armed'));
-  setHint(null);
+  disarm();
+  bus.emit('disarm');
 });
 $('gripRead').addEventListener('dblclick', () => flyToRope(selRope()));

@@ -16,6 +16,7 @@
   --no: #e5544d;
   --sheet: 52vh;
   --prof-h: 128px;
+  --grip-h: 39px;      /* hauteur réelle du bouton du panneau, mesurée */
   --safe-b: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
 }
@@ -87,12 +88,30 @@ button.ghost:hover { background: var(--panel-2); border-color: var(--line); }
   box-shadow: 0 -8px 28px #0008;
   transition: transform .22s ease;
 }
-#panel.down { transform: translateY(calc(100% - 58px - var(--safe-b))); }
+/* Replié, on ne laisse dépasser QUE le bouton : une ligne de contenu coupée en
+   deux donne l'impression d'un affichage cassé. */
+#panel.down { transform: translateY(calc(100% - var(--grip-h) - var(--safe-b))); }
+/* Poignée du panneau : un vrai bouton, avec trois traits qui deviennent une
+   croix quand il est ouvert. Glisser vers le haut ouvre, vers le bas referme. */
 #grip {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
-  padding: 8px 12px 6px; cursor: pointer; touch-action: none;
+  flex: 0 0 auto; width: 100%; display: flex; align-items: center; gap: 11px;
+  padding: 11px 14px 10px; cursor: pointer; touch-action: none;
+  background: transparent; border: 0; border-radius: 16px 16px 0 0;
+  text-align: left; min-height: 0;
 }
-#grip .bar { width: 34px; height: 4px; border-radius: 2px; background: var(--line); }
+#grip:hover { background: #142320; border-color: transparent; }
+#grip:active { background: #16302e; }
+.grip-icon { position: relative; width: 22px; height: 16px; flex: 0 0 auto; }
+.grip-icon i {
+  position: absolute; left: 0; width: 22px; height: 2.5px; border-radius: 2px;
+  background: var(--signal); transition: transform .2s ease, opacity .15s ease;
+}
+.grip-icon i:nth-child(1) { top: 0; }
+.grip-icon i:nth-child(2) { top: 6.7px; }
+.grip-icon i:nth-child(3) { top: 13.4px; }
+#panel:not(.down) .grip-icon i:nth-child(1) { transform: translateY(6.7px) rotate(45deg); }
+#panel:not(.down) .grip-icon i:nth-child(2) { opacity: 0; }
+#panel:not(.down) .grip-icon i:nth-child(3) { transform: translateY(-6.7px) rotate(-45deg); }
 #gripRead { flex: 1; font-size: 12.5px; color: var(--muted); min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #gripRead b { color: var(--ink); font-weight: 600; }
@@ -144,6 +163,41 @@ details[open] > summary::before { content: '▾ '; }
 .verdict.no { background: #331715; color: var(--no); border: 1px solid #6b2a26; }
 
 /* ---------- liste des cordes ---------- */
+/* La langue active est mise en évidence : un bouton unique portant « EN »
+   pendant que l'interface est en français se lit de deux façons opposées. */
+#langSel {
+  display: flex; flex: 0 0 auto; border: 1px solid var(--line);
+  border-radius: 9px; overflow: hidden; background: #0e1a16f2;
+}
+#langSel button {
+  border: 0; border-radius: 0; background: transparent; color: var(--muted);
+  font-size: 11.5px; font-weight: 700; letter-spacing: .5px;
+  padding: 0 8px; min-height: 40px; min-width: 34px;
+}
+#langSel button:hover { color: var(--ink); background: #16302e; }
+#langSel button.on { background: #16302e; color: var(--signal); }
+
+/* ---------- itinéraire du plané ---------- */
+.ptrow {
+  display: flex; align-items: flex-start; gap: 9px; padding: 8px 9px; margin: 6px 0;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2);
+}
+.ptrow.sel { border-color: var(--signal); }
+.pt-tag {
+  flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 11px; font-weight: 700;
+  background: #0c1311; border: 2px solid var(--wind); color: var(--wind);
+}
+.pt-tag.from { border-color: var(--signal); color: var(--signal); }
+.pt-main { flex: 1; min-width: 0; }
+.pt-main > select { width: 100%; }
+.pt-name { font-size: 13px; font-weight: 600; }
+.pt-info { margin-top: 3px; line-height: 1.35; }
+.pt-info b { color: var(--ink); }
+.pt-info.no b { color: var(--no); }
+.pt-act { flex: 0 0 auto; font-size: 12px; color: var(--signal); align-self: center; }
+.pt-empty { color: var(--muted); font-size: 12.5px; padding: 6px 2px; }
+
 #ropeList { display: flex; flex-direction: column; gap: 6px; }
 .rope-row {
   display: flex; align-items: center; gap: 8px; padding: 9px 10px;
@@ -155,6 +209,10 @@ details[open] > summary::before { content: '▾ '; }
 .rope-row.sel .dot { background: var(--signal); }
 .rope-row .main { flex: 1; min-width: 0; }
 .rope-row .nm { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rope-row.off { opacity: .5; }
+.rope-row.off .dot { background: transparent; border: 1px solid var(--muted); }
+.rope-row .eye { color: var(--muted); }
+.rope-row.off .eye { color: var(--signal); }
 .rope-row .meta { color: var(--muted); font-size: 12px; display: flex; gap: 7px;
   align-items: center; flex-wrap: wrap; row-gap: 1px; }
 .rope-row .wchip { color: var(--wind); font-variant-numeric: tabular-nums; }
@@ -175,7 +233,7 @@ input.rename { width: 100%; }
 /* ---------- profil d'altitude ---------- */
 #profile {
   position: absolute; left: 0; right: 0; z-index: 900;
-  bottom: calc(58px + var(--safe-b));
+  bottom: calc(var(--grip-h) + var(--safe-b));
   background: #0c1311f0; border-top: 1px solid var(--line);
   padding: 4px 8px calc(4px + var(--safe-b)); display: none;
 }
@@ -201,15 +259,19 @@ input.rename { width: 100%; }
 
 #hint {
   position: absolute; left: 50%; transform: translateX(-50%); z-index: 1020;
-  bottom: calc(70px + var(--safe-b)); background: #0e1a16ee; border: 1px solid var(--line);
+  bottom: calc(var(--grip-h) + 14px + var(--safe-b)); background: #0e1a16ee; border: 1px solid var(--line);
   border-radius: 20px; padding: 8px 14px; font-size: 12.5px; color: var(--ink);
   pointer-events: none; max-width: 92vw; text-align: center;
 }
 #hint.hide { display: none; }
 /* Échelle et attribution au-dessus de la feuille repliée — et du profil
    d'altitude quand il est affiché, sinon les trois se superposent. */
-.leaflet-bottom { bottom: calc(58px + var(--safe-b)); }
-body.with-profile .leaflet-bottom { bottom: calc(58px + var(--prof-h) + var(--safe-b)); }
+.leaflet-bottom { bottom: calc(var(--grip-h) + var(--safe-b)); }
+body.with-profile .leaflet-bottom { bottom: calc(var(--grip-h) + var(--prof-h) + var(--safe-b)); }
+
+/* Sans les boutons +/−, le sélecteur de calques remonte dans la barre du haut
+   et passe sous la recherche : on le redescend. */
+.leaflet-top.leaflet-right { top: calc(58px + env(safe-area-inset-top, 0px)); }
 
 #busy {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 860;
@@ -250,6 +312,7 @@ body.with-profile .leaflet-bottom { bottom: calc(58px + var(--prof-h) + var(--sa
     transform: none !important;
   }
   #grip { display: none; }
+  #panel.down { transform: none; }
   #panelBody { padding-top: 10px; }
   #map { left: 336px; }
   #topbar { left: 336px; }

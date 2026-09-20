@@ -3,6 +3,8 @@
    « toward » = direction vers laquelle le vent pousse = provenance + 180. */
 'use strict';
 
+import { cardinals, decimalSep, locale } from './i18n.js';
+
 export const R_EARTH = 6371000;
 export const D2R = Math.PI / 180;
 export const R2D = 180 / Math.PI;
@@ -11,8 +13,8 @@ export const norm360 = d => ((d % 360) + 360) % 360;
 /** écart signé (-180, 180] entre un cap et une référence */
 export const angleDiff = (brg, ref) => ((brg - ref + 540) % 360) - 180;
 
-const CARDS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
-export const cardinal = deg => CARDS[Math.round(norm360(deg) / 22.5) % 16];
+/** point cardinal dans la langue courante (SO en français, SW en anglais) */
+export const cardinal = deg => cardinals()[Math.round(norm360(deg) / 22.5) % 16];
 
 /** point à la distance d (m) et au cap brg (°) depuis lat/lng */
 export function dest(lat, lng, brg, d) {
@@ -49,11 +51,12 @@ export function windUnit(dir) {
   return [Math.sin(t), Math.cos(t)];
 }
 
+const dec = s => s.replace('.', decimalSep());
 export const fmtM = m => m >= 1000
-  ? (m / 1000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',') + ' km'
+  ? dec((m / 1000).toFixed(2).replace(/\.?0+$/, '')) + ' km'
   : Math.round(m) + ' m';
 export const fmtArea = m2 => m2 >= 10000
-  ? (m2 / 10000).toFixed(2).replace('.', ',') + ' ha'
-  : Math.round(m2).toLocaleString('fr-FR') + ' m²';
+  ? dec((m2 / 10000).toFixed(2)) + ' ha'
+  : Math.round(m2).toLocaleString(locale()) + ' m²';
 export const esc = s => String(s).replace(/[&<>"']/g,
   c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));

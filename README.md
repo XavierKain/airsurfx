@@ -32,6 +32,10 @@ avec leurs conditions propres : c'est le cas réel, et c'était la limite de la
 version précédente. Toucher une corde — dans la liste ou sur la carte — la
 sélectionne, y recentre la vue et bascule le cadran sur son vent.
 
+Sur un même spot on pose souvent plusieurs cordes de longueurs différentes, qui
+finissent par se recouvrir. L'**œil** de chaque ligne la retire de la carte sans
+la supprimer ; la sélectionner la ramène.
+
 Le pilote étant à la hauteur `h` sur une corde tendue de longueur `L`, sa
 distance horizontale à l'ancrage vaut `√(L² − h²)`.
 
@@ -53,9 +57,16 @@ R0 = (√(k²·pu² + (1−k²)·D²) − k·pu) / (1−k²) distance parcourue 
 best **et** pour la finesse prudente. Le verdict de sécurité se lit sur la
 prudente.
 
-Le plané fonctionne **avec ou sans corde** : attaché, il part de la position
-3D du pilote (altitude du sol sous l'ancrage + hauteur sur la corde) ; libre,
-d'un point posé sur la carte à une hauteur sol donnée.
+Le plané fonctionne **avec ou sans corde**, et les deux se règlent au même
+endroit : le champ *Départ* choisit une corde ou un point libre. Attaché, il
+part de la position 3D du pilote ; libre, d'un point posé sur la carte à une
+hauteur sol donnée. Dans les deux cas l'app affiche l'altitude du départ de la
+même façon — `sol 1610 m + 180 m = 1790 m`.
+
+L'itinéraire est une liste ordonnée de points : le dernier est l'**arrivée**,
+les précédents des **étapes**. Chaque point indique l'altitude du sol sous lui
+et la hauteur à laquelle on y arrive (`sol 1356 m · arrivée à 1598 m = 242 m
+au-dessus`), ou de combien on passe dessous quand il est hors d'atteinte.
 
 ### Le relief — ce qui manquait
 
@@ -156,6 +167,26 @@ la page.
 > réel. Dans les tests Playwright de ce dépôt, passer `userAgent` ou un profil
 > `devices[...]` suffit.
 
+### Deux langues
+
+Français et anglais, détectés depuis le navigateur au premier lancement puis
+mémorisés. Le balisage statique porte des attributs `data-i18n*`, le texte
+produit par le JavaScript passe par `t()` (`js/i18n.js`). Les points cardinaux
+et les séparateurs décimaux suivent la langue : `1,5 km` / `SO` en français,
+`1.5 km` / `SW` en anglais.
+
+### Piège Leaflet à connaître
+
+**Ne jamais reconstruire une couche pendant qu'on la glisse.** Le glissement
+d'un ancrage décrochait au bout de quelques mètres : le gestionnaire `drag`
+appelait une reconstruction complète, qui supprimait et recréait le marqueur
+tenu par le doigt. Même effet, plus subtil, avec `marker.setIcon()` — il
+remplace l'élément DOM, donc changer l'icône de sélection au `dragstart`
+décrochait aussi le glissement d'une corde non sélectionnée. D'où, dans
+`js/map.js`, la séparation entre `drawRopes()` (reconstruction, changements de
+structure) et `updateRopeShapes()` / `applySelectionStyles()` (mise à jour en
+place), et le report du changement d'icône au `dragend`.
+
 ### Organisation
 
 ```
@@ -163,6 +194,7 @@ js/glide.js      modèle de plané — pur, sans DOM, testé
 js/dem.js        relief Terrarium : cache de tuiles, échantillonnage bilinéaire
 js/geo.js        géodésie sphérique          js/geomrope.js  fenêtre de vol
 js/store.js      état, persistance, lien de partage, fusion
+js/i18n.js       français / anglais
 js/sync.js       client de synchro            js/qr.js       encodeur QR
 js/map.js        carte, cordes, poignées, zone de plané
 js/ui.js         panneau et lectures          js/main.js      démarrage
@@ -192,6 +224,8 @@ api/api.php      synchro (fichiers JSON hors racine web)
 
 ## Limites
 
+- Pas de boutons de zoom : molette, trackpad et pincement suffisent, et l'écran
+  d'un téléphone est précieux.
 - **Les finesses sont des estimations.** Flare ne publie aucune polaire
   chiffrée. À recaler sur tes tracklogs ; les champs sont modifiables.
 - **Vent uniforme supposé** : ni gradient, ni thermique, ni effet de relief sur

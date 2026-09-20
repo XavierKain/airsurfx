@@ -4,6 +4,8 @@
    session sur un spot donné plutôt que de saisir un vent au jugé. */
 'use strict';
 
+import { locale } from './i18n.js';
+
 const API = 'https://api.open-meteo.com/v1/forecast';
 const cache = new Map();                 // "lat,lng" -> {at, data}
 const TTL = 20 * 60e3;                   // 20 min
@@ -46,17 +48,13 @@ export function nearestSlot(slots, when = Date.now()) {
   return best;
 }
 
-const DAYS = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'];
-/** libellé d'une échéance dans le fuseau du spot */
+/** libellé d'une échéance dans le fuseau du spot, dans la langue courante */
 export function slotLabel(slot, tz) {
-  const d = new Date(slot.t);
-  const opt = { timeZone: tz, hour: '2-digit', minute: '2-digit' };
-  const hm = new Intl.DateTimeFormat('fr-FR', opt).format(d);
-  const wd = new Intl.DateTimeFormat('fr-FR', { timeZone: tz, weekday: 'short', day: 'numeric' })
-    .format(d);
+  const d = new Date(slot.t), loc = locale();
+  const hm = new Intl.DateTimeFormat(loc, { timeZone: tz, hour: '2-digit', minute: '2-digit' }).format(d);
+  const wd = new Intl.DateTimeFormat(loc, { timeZone: tz, weekday: 'short', day: 'numeric' }).format(d);
   return `${wd} ${hm}`;
 }
-export { DAYS };
 
 /** altitude du modèle météo au point — sert de repli si le relief ne charge pas */
 export async function elevationAt(lat, lng) {
