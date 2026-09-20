@@ -58,21 +58,27 @@ const dotIcon = (color, letter) => L.divIcon({
   html: `<svg width="26" height="26"><circle cx="13" cy="13" r="11" fill="#12201c" stroke="${color}" stroke-width="2"/>`
       + `<text x="13" y="17" text-anchor="middle" fill="${color}" font-size="12" font-weight="700">${letter}</text></svg>`,
 });
+// iconSize doit être réel : avec [0,0] Leaflet ne donne aucune zone de saisie à
+// la poignée, qui devenait impossible à attraper. L'étiquette de hauteur est
+// posée en absolu pour ne pas gonfler cette zone.
 const pilotIcon = h => L.divIcon({
-  className: '', iconSize: [0, 0],
-  html: `<div style="transform:translate(-50%,-50%);text-align:center;white-space:nowrap">`
-      + `<svg width="22" height="22" style="filter:drop-shadow(0 0 3px #000)"><circle cx="11" cy="11" r="8" fill="#f2a23d" stroke="#0c1311" stroke-width="2"/></svg>`
-      + (h > 0 ? `<div style="color:#ffe0b0;font-weight:700;font-size:11px;text-shadow:0 0 4px #000">${Math.round(h)} m</div>` : '')
-      + `</div>`,
+  className: 'handle', iconSize: [28, 28], iconAnchor: [14, 14],
+  html: `<svg width="28" height="28" style="filter:drop-shadow(0 0 3px #000)">`
+      + `<circle cx="14" cy="14" r="10" fill="#f2a23d" stroke="#0c1311" stroke-width="2"/></svg>`
+      + (h > 0 ? `<div class="handle-cap">${Math.round(h)} m</div>` : ''),
 });
-const lenIcon = locked => L.divIcon({
-  className: '', iconSize: [20, 20], iconAnchor: [10, 10],
-  html: `<svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="${locked ? '#42544d' : '#43ccd6'}" stroke="#0c1311" stroke-width="2"/></svg>`,
+const lenIcon = () => L.divIcon({
+  className: 'handle', iconSize: [26, 26], iconAnchor: [13, 13],
+  html: `<svg width="26" height="26" style="filter:drop-shadow(0 0 3px #000)">`
+      + `<circle cx="13" cy="13" r="9" fill="#43ccd6" stroke="#0c1311" stroke-width="2"/></svg>`
+      + `<div class="handle-cap">longueur</div>`,
 });
 const windIcon = L.divIcon({
-  className: '', iconSize: [26, 26], iconAnchor: [13, 13],
-  html: `<svg width="26" height="26"><circle cx="13" cy="13" r="10" fill="#f2a23d" stroke="#0c1311" stroke-width="2"/>`
-      + `<path d="M13 7 L13 19 M13 7 L10 11 M13 7 L16 11" stroke="#0c1311" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  className: 'handle', iconSize: [28, 28], iconAnchor: [14, 14],
+  html: `<svg width="28" height="28" style="filter:drop-shadow(0 0 3px #000)">`
+      + `<circle cx="14" cy="14" r="11" fill="#f2a23d" stroke="#0c1311" stroke-width="2"/>`
+      + `<path d="M14 8 L14 21 M14 8 L10 12 M14 8 L18 12" stroke="#0c1311" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+      + `<div class="handle-cap">vent</div>`,
 });
 const ropeLabel = (r, i, sel) => L.divIcon({
   className: 'rope-label' + (sel ? '' : ' dim'), iconSize: [0, 0],
@@ -119,6 +125,9 @@ export function drawRopes() {
 
 /* ---------- poignées de la corde sélectionnée ---------- */
 
+/** la poignée de longueur vit au travers du vent, hors du secteur de vol */
+const lengthHandlePos = r => dest(r.lat, r.lng, norm360(r.wind.dir + 180 + 90), r.len);
+
 export function drawHandles() {
   handleLayer.clearLayers();
   const r = selRope();
@@ -129,9 +138,10 @@ export function drawHandles() {
   L.polyline([[r.lat, r.lng], pil.ll], { color: '#f2a23d', weight: 2, opacity: .85,
     interactive: false }).addTo(handleLayer);
 
-  // poignée LONGUEUR : sur l'axe sous le vent, ne change que le rayon
-  const lenPos = dest(r.lat, r.lng, norm360(r.wind.dir + 180), r.len);
-  const hLen = L.marker(lenPos, { icon: lenIcon(false), draggable: true,
+  // Poignée LONGUEUR au travers du vent, sur le cercle de portée : sur l'axe
+  // sous le vent elle se confondait avec le pilote dès que la hauteur était
+  // faible, et l'une capturait le glissement destiné à l'autre.
+  const hLen = L.marker(lengthHandlePos(r), { icon: lenIcon(), draggable: true,
     title: 'Longueur de la corde', zIndexOffset: 800 }).addTo(handleLayer);
   hLen.on('drag', e => {
     const { dist } = distBearing(r, e.target.getLatLng());
@@ -152,7 +162,7 @@ export function drawHandles() {
   hPil.on('dragend', () => { save(); bus.emit('refresh-light'); });
 
   // poignée VENT : oriente le vent DE CETTE CORDE, pas un vent global
-  const wPos = dest(r.lat, r.lng, r.wind.dir, r.len * 1.3);
+  const wPos = dest(r.lat, r.lng, r.wind.dir, r.len * 1.35);
   const hWind = L.marker(wPos, { icon: windIcon, draggable: true,
     title: 'Direction du vent sur ce spot', zIndexOffset: 810 }).addTo(handleLayer);
   hWind.on('drag', e => {
@@ -173,7 +183,7 @@ function redrawHandlePositions() {
   if (!r || !handles) return;
   const pil = ropePilot(r);
   handles.thread.setLatLngs([[r.lat, r.lng], pil.ll]);
-  handles.hLen.setLatLng(dest(r.lat, r.lng, norm360(r.wind.dir + 180), r.len));
+  handles.hLen.setLatLng(lengthHandlePos(r));
   handles.hPil.setLatLng(pil.ll);
   handles.hWind.setLatLng(dest(r.lat, r.lng, r.wind.dir, r.len * 1.3));
   if (handles.hPil._h !== pil.h) { handles.hPil.setIcon(pilotIcon(pil.h)); handles.hPil._h = pil.h; }
@@ -219,11 +229,13 @@ export async function drawGlide() {
   let elev = () => 0, demOk = false, demMsg = '';
 
   if (g.terrain) {
+    const onProgress = (done, total) =>
+      bus.emit('busy', total > 1 ? `Relief ${done}/${total}…` : 'Relief…');
     bus.emit('busy', 'Relief…');
     const pts = [st.pt, st.anchor, ...(g.to ? [g.to] : []), ...g.wp];
     try {
-      const r1 = await dem.ensureCircle(st.pt, reachEstimate, z);
-      await dem.ensurePoints(pts, 1500, z);
+      const r1 = await dem.ensureCircle(st.pt, reachEstimate, z, onProgress);
+      await dem.ensurePoints(pts, 1500, z, onProgress);
       if (token !== glideToken) return;
       demOk = r1.failed === 0 || r1.total === 0 || r1.failed < r1.total;
       if (r1.failed) demMsg = `${r1.failed} tuile(s) de relief manquante(s)`;
@@ -340,7 +352,7 @@ map.on('click', e => {
   if (arm.addRope) {
     arm.addRope = false;
     addRope(lat, lng);
-    save(); bus.emit('refresh');
+    save(); bus.emit('disarm'); bus.emit('refresh');
     return;
   }
   if (arm.target) {
@@ -349,10 +361,13 @@ map.on('click', e => {
     if (!state.glide.ropeId && !state.glide.from) state.glide.from = p;
     else if (!state.glide.to) state.glide.to = p;
     else state.glide.wp.push(p);
-    save(); bus.emit('refresh');
+    save(); bus.emit('disarm'); bus.emit('refresh');
     return;
   }
-  if (!state.ropes.length) { arm.addRope = false; addRope(lat, lng); save(); bus.emit('refresh'); }
+  if (!state.ropes.length) {
+    arm.addRope = false; addRope(lat, lng);
+    save(); bus.emit('disarm'); bus.emit('refresh');
+  }
 });
 
 /** recentre sur une corde — « cliquer une corde nous positionne dessus » */

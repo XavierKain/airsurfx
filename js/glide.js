@@ -7,7 +7,7 @@
    sol monte entre le départ et l'arrivée. */
 'use strict';
 
-import { D2R, norm360, windUnit, enu, dest, distBearing } from './geo.js';
+import { D2R, norm360, enu, dest, distBearing } from './geo.js';
 
 export const KT2MS = 0.514444;
 export const K_MAX = 0.985;          // plafond de k : au-delà, modèle non borné

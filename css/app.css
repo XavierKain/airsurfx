@@ -15,6 +15,7 @@
   --warn: #f2a23d;
   --no: #e5544d;
   --sheet: 52vh;
+  --prof-h: 128px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
 }
@@ -180,7 +181,9 @@ input.rename { width: 100%; }
 }
 #profile.on { display: block; }
 #profCanvas { width: 100%; height: 92px; display: block; }
-#profLegend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); padding: 2px 2px 0; flex-wrap: wrap; }
+#profLegend { display: flex; gap: 10px; font-size: 11px; color: var(--muted);
+  padding: 2px 2px 0; flex-wrap: wrap; row-gap: 1px; }
+@media (max-width: 620px) { #profLegend .long { display: none; } }
 #profLegend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: 2px; margin-right: 4px; }
 
 /* ---------- indices sur la carte ---------- */
@@ -203,8 +206,10 @@ input.rename { width: 100%; }
   pointer-events: none; max-width: 92vw; text-align: center;
 }
 #hint.hide { display: none; }
-/* échelle et attribution au-dessus de la feuille repliée, jamais dessous */
+/* Échelle et attribution au-dessus de la feuille repliée — et du profil
+   d'altitude quand il est affiché, sinon les trois se superposent. */
 .leaflet-bottom { bottom: calc(58px + var(--safe-b)); }
+body.with-profile .leaflet-bottom { bottom: calc(58px + var(--prof-h) + var(--safe-b)); }
 
 #busy {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 860;
@@ -212,6 +217,13 @@ input.rename { width: 100%; }
   padding: 10px 14px; font-size: 13px; display: none;
 }
 #busy.on { display: block; }
+
+.leaflet-marker-icon.handle { touch-action: none; }
+.handle-cap {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+  margin-top: 1px; color: #ffe0b0; font-weight: 700; font-size: 10.5px;
+  white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 6px #000; pointer-events: none;
+}
 
 .rope-label span {
   background: #0c1311cc; border: 1px solid var(--line); border-radius: 7px;
@@ -243,6 +255,7 @@ input.rename { width: 100%; }
   #topbar { left: 336px; }
   #profile { left: 336px; bottom: 0; }
   .leaflet-bottom { bottom: 0; }
+  body.with-profile .leaflet-bottom { bottom: var(--prof-h); }
   #shared {
   position: absolute; z-index: 1060; left: 8px; right: 8px;
   top: calc(60px + env(safe-area-inset-top, 0px));
