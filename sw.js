@@ -20,7 +20,7 @@ const TILE_MAX = 700;
 // Sur UNE ligne : deploy.sh la remplace entière par un sed. Répartie sur
 // plusieurs lignes, la substitution n'en prenait que la première et laissait
 // derrière elle un reste de tableau — worker illisible, aucune mise en cache.
-const APP_SCRIPTS = ['./js/main.js','./js/ui.js','./js/map.js','./js/store.js','./js/sync.js','./js/glide.js','./js/dem.js','./js/geo.js','./js/geomrope.js','./js/wind.js','./js/wings.js','./js/qr.js','./js/bus.js'];
+const APP_SCRIPTS = ['./js/main.js','./js/ui.js','./js/map.js','./js/store.js','./js/sync.js','./js/glide.js','./js/dem.js','./js/geo.js','./js/geomrope.js','./js/wind.js','./js/wings.js','./js/qr.js','./js/bus.js','./js/i18n.js'];
 
 // Volontairement court. Le gestionnaire `fetch` met déjà en cache ce qui passe
 // pendant la navigation ; ce préchargement ne sert qu'à garantir la disponibilité

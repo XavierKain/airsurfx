@@ -6,9 +6,10 @@ import { dest, distBearing, norm360, fmtM, esc, windUnit } from './geo.js';
 import { ropeGeom, ropePilot, toWindow } from './geomrope.js';
 import { windK, footprintPoly, reachWithTerrain, legClearance, legMetrics } from './glide.js';
 import { state, selRope, glideRope, ropeName, glideWind, addRope, selectRope,
-         touch, save } from './store.js';
+         touch, save, routePoints, addRoutePoint, setRoutePoints } from './store.js';
 import * as dem from './dem.js';
 import { bus } from './bus.js';
+import { t } from './i18n.js';
 
 /* ---------- initialisation ---------- */
 
@@ -27,7 +28,8 @@ export const map = L.map('map', {
   zoomControl: false,
   layers: [BASEMAPS[state.ui.basemap] || BASEMAPS.sat],
 });
-L.control.zoom({ position: 'topright' }).addTo(map);
+// Pas de boutons +/− : la molette, le trackpad et le pincement font le zoom, et
+// l'écran est petit. Le sélecteur de fond de carte, lui, n'a pas d'équivalent.
 L.control.layers({ 'Satellite': BASEMAPS.sat, 'Plan': BASEMAPS.osm, 'Topo': BASEMAPS.topo },
   null, { position: 'topright' }).addTo(map);
 L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
@@ -71,14 +73,14 @@ const lenIcon = () => L.divIcon({
   className: 'handle', iconSize: [26, 26], iconAnchor: [13, 13],
   html: `<svg width="26" height="26" style="filter:drop-shadow(0 0 3px #000)">`
       + `<circle cx="13" cy="13" r="9" fill="#43ccd6" stroke="#0c1311" stroke-width="2"/></svg>`
-      + `<div class="handle-cap">longueur</div>`,
+      + `<div class="handle-cap">${t('handle.lengthCap')}</div>`,
 });
-const windIcon = L.divIcon({
+const windIcon = () => L.divIcon({
   className: 'handle', iconSize: [28, 28], iconAnchor: [14, 14],
   html: `<svg width="28" height="28" style="filter:drop-shadow(0 0 3px #000)">`
       + `<circle cx="14" cy="14" r="11" fill="#f2a23d" stroke="#0c1311" stroke-width="2"/>`
       + `<path d="M14 8 L14 21 M14 8 L10 12 M14 8 L18 12" stroke="#0c1311" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-      + `<div class="handle-cap">vent</div>`,
+      + `<div class="handle-cap">${t('handle.windCap')}</div>`,
 });
 const ropeLabel = (r, i, sel) => L.divIcon({
   className: 'rope-label' + (sel ? '' : ' dim'), iconSize: [0, 0],
@@ -87,39 +89,116 @@ const ropeLabel = (r, i, sel) => L.divIcon({
 
 /* ---------- cordes ---------- */
 
-let anchorMarkers = [];
+/* Une entrée par corde affichée, gardée pour la mise à jour EN PLACE.
+   Reconstruire pendant un glissement détruit le marqueur qu'on est en train de
+   déplacer : le drag décrochait au bout de quelques mètres. */
+let ropeItems = new Map();      // id -> { circle, arc, label, wind, marker, key }
 
+const visibleRopes = () => state.ropes.filter(r => !r.hidden);
+
+function ropeStyle(sel) {
+  return {
+    circle: { opacity: sel ? .38 : .18 },
+    arc: { weight: sel ? 2 : 1.3, opacity: sel ? .95 : .5, fillOpacity: sel ? .18 : .08 },
+    wind: { weight: sel ? 2 : 1.4, opacity: sel ? .8 : .4 },
+  };
+}
+const labelKey = (r, i, sel) => `${r.name}|${i}|${r.len}|${r.wind.dir}|${r.wind.kt}|${sel ? 1 : 0}`;
+
+/** reconstruction complète — changement de structure (ajout, retrait, masquage) */
 export function drawRopes() {
   ropesLayer.clearLayers();
-  anchorMarkers.forEach(m => map.removeLayer(m));
-  anchorMarkers = [];
+  for (const it of ropeItems.values()) map.removeLayer(it.marker);
+  ropeItems = new Map();
 
   state.ropes.forEach((r, i) => {
-    const sel = r.id === state.sel, g = ropeGeom(r);
-    L.polygon(g.circle, { color: '#e9efeb', weight: 1, opacity: sel ? .38 : .18,
-      dashArray: '6 7', fill: false, interactive: false }).addTo(ropesLayer);
-    L.polygon(g.arc, { color: '#43ccd6', weight: sel ? 2 : 1.3, opacity: sel ? .95 : .5,
-      fillColor: '#43ccd6', fillOpacity: sel ? .18 : .08, interactive: false }).addTo(ropesLayer);
-    L.marker(g.mid, { icon: ropeLabel(r, i, sel), interactive: false, keyboard: false }).addTo(ropesLayer);
+    if (r.hidden) return;
+    const sel = r.id === state.sel, g = ropeGeom(r), st = ropeStyle(sel);
+    const circle = L.polygon(g.circle, { color: '#e9efeb', weight: 1, dashArray: '6 7',
+      fill: false, interactive: false, ...st.circle }).addTo(ropesLayer);
+    const arc = L.polygon(g.arc, { color: '#43ccd6', fillColor: '#43ccd6',
+      interactive: false, ...st.arc }).addTo(ropesLayer);
+    const label = L.marker(g.mid, { icon: ropeLabel(r, i, sel), interactive: false,
+      keyboard: false }).addTo(ropesLayer);
 
     // flèche de vent propre à la corde : c'est elle qui rend les spots comparables
-    const tail = dest(r.lat, r.lng, r.wind.dir, r.len * 1.3);
-    const head = dest(r.lat, r.lng, r.wind.dir, r.len * 1.02);
-    L.polyline([tail, head], { color: '#f2a23d', weight: sel ? 2 : 1.4,
-      opacity: sel ? .8 : .4, dashArray: '4 6', interactive: false }).addTo(ropesLayer);
+    const wind = L.polyline(windSegment(r), { color: '#f2a23d', dashArray: '4 6',
+      interactive: false, ...st.wind }).addTo(ropesLayer);
 
-    const m = L.marker([r.lat, r.lng], { icon: anchorIcon(sel), draggable: true,
-      title: `${ropeName(r, i)} — ${fmtM(r.len)} · vent ${r.wind.dir}° ${r.wind.kt} kt`,
-      zIndexOffset: sel ? 700 : 400 }).addTo(map);
-    m.on('click', () => { selectRope(r.id); bus.emit('refresh'); save(); });
-    m.on('dragstart', () => { if (!sel) { selectRope(r.id); bus.emit('refresh'); } });
-    m.on('drag', e => {
+    const marker = L.marker([r.lat, r.lng], { icon: anchorIcon(sel), draggable: true,
+      title: ropeTitle(r, i), zIndexOffset: sel ? 700 : 400,
+      autoPan: true, autoPanSpeed: 12 }).addTo(map);
+
+    marker.on('click', () => { selectRope(r.id); bus.emit('refresh'); save(); });
+    // Sélectionner au début du glissement, mais SANS reconstruire : on ne fait
+    // que restyler ce qui existe déjà, sinon le marqueur saisi disparaît.
+    marker.on('dragstart', () => {
+      dragId = r.id;
+      if (r.id === state.sel) return;
+      selectRope(r.id);
+      applySelectionStyles();
+      drawHandles();
+      bus.emit('refresh-light');
+    });
+    marker.on('drag', e => {
       const p = e.target.getLatLng();
       r.lat = +p.lat.toFixed(6); r.lng = +p.lng.toFixed(6);
-      touch(r); drawRopes(); drawHandles(); scheduleGlide();
+      touch(r);
+      updateRopeShapes(r, i);
+      redrawHandlePositions();
+      bus.emit('rope-live');
+      scheduleGlide(220);
     });
-    m.on('dragend', () => { save(); bus.emit('refresh-light'); });
-    anchorMarkers.push(m);
+    marker.on('dragend', () => {
+      dragId = null;
+      marker.setIcon(anchorIcon(r.id === state.sel));   // icône remise à jour une fois lâchée
+      save(); bus.emit('refresh-light'); scheduleGlide(60);
+    });
+
+    ropeItems.set(r.id, { circle, arc, label, wind, marker, key: labelKey(r, i, sel) });
+  });
+}
+
+const ropeTitle = (r, i) => `${ropeName(r, i)} — ${fmtM(r.len)} · ${r.wind.dir}° ${r.wind.kt} kt`;
+const windSegment = r => [dest(r.lat, r.lng, r.wind.dir, r.len * 1.3),
+                          dest(r.lat, r.lng, r.wind.dir, r.len * 1.02)];
+
+/** met à jour les tracés d'une corde sans rien recréer — glissements fluides */
+export function updateRopeShapes(r, i = state.ropes.indexOf(r)) {
+  const it = ropeItems.get(r.id);
+  if (!it) return;
+  const g = ropeGeom(r), sel = r.id === state.sel;
+  it.circle.setLatLngs(g.circle);
+  it.arc.setLatLngs(g.arc);
+  it.wind.setLatLngs(windSegment(r));
+  it.label.setLatLng(g.mid);
+  it.marker.setLatLng([r.lat, r.lng]);
+  const key = labelKey(r, i, sel);
+  if (it.key !== key) {                       // seulement si le texte a changé
+    it.label.setIcon(ropeLabel(r, i, sel));
+    it.marker._icon?.setAttribute('title', ropeTitle(r, i));
+    it.key = key;
+  }
+}
+
+/** Corde dont l'ancrage est en cours de glissement. `setIcon` remplace l'élément
+    DOM du marqueur : l'appeler sur celui qu'on tient décroche le glissement.
+    On diffère donc son icône jusqu'au relâchement. */
+let dragId = null;
+
+/** applique les styles de sélection aux tracés existants, sans reconstruire */
+export function applySelectionStyles() {
+  state.ropes.forEach((r, i) => {
+    const it = ropeItems.get(r.id);
+    if (!it) return;
+    const sel = r.id === state.sel, st = ropeStyle(sel);
+    it.circle.setStyle(st.circle);
+    it.arc.setStyle(st.arc);
+    it.wind.setStyle(st.wind);
+    if (r.id !== dragId) it.marker.setIcon(anchorIcon(sel));
+    it.marker.setZIndexOffset(sel ? 700 : 400);
+    it.label.setIcon(ropeLabel(r, i, sel));
+    it.key = labelKey(r, i, sel);
   });
 }
 
@@ -130,8 +209,9 @@ const lengthHandlePos = r => dest(r.lat, r.lng, norm360(r.wind.dir + 180 + 90), 
 
 export function drawHandles() {
   handleLayer.clearLayers();
+  handles = null;
   const r = selRope();
-  if (!r) return;
+  if (!r || r.hidden) return;
   const pil = ropePilot(r);
 
   // fil ancrage → pilote
@@ -142,34 +222,34 @@ export function drawHandles() {
   // sous le vent elle se confondait avec le pilote dès que la hauteur était
   // faible, et l'une capturait le glissement destiné à l'autre.
   const hLen = L.marker(lengthHandlePos(r), { icon: lenIcon(), draggable: true,
-    title: 'Longueur de la corde', zIndexOffset: 800 }).addTo(handleLayer);
+    title: t('handle.length'), zIndexOffset: 800 }).addTo(handleLayer);
   hLen.on('drag', e => {
     const { dist } = distBearing(r, e.target.getLatLng());
     r.len = Math.min(5000, Math.max(1, Math.round(dist)));
     if (r.h > r.len) r.h = r.len;
-    touch(r); drawRopes(); redrawHandlePositions(); bus.emit('rope-live'); scheduleGlide();
+    touch(r); updateRopeShapes(r); redrawHandlePositions(); bus.emit('rope-live'); scheduleGlide(220);
   });
   hLen.on('dragend', () => { save(); bus.emit('refresh-light'); });
 
   // poignée PILOTE : ne change que la position dans la fenêtre
   const hPil = L.marker(pil.ll, { icon: pilotIcon(pil.h), draggable: true,
-    title: 'Position du pilote dans la fenêtre', zIndexOffset: 820 }).addTo(handleLayer);
+    title: t('handle.pilot'), zIndexOffset: 820 }).addTo(handleLayer);
   hPil.on('drag', e => {
     const { offset } = toWindow(r, e.target.getLatLng());
     r.pos = Math.max(-r.sector, Math.min(r.sector, Math.round(offset)));
-    touch(r); redrawHandlePositions(); bus.emit('rope-live'); scheduleGlide();
+    touch(r); redrawHandlePositions(); bus.emit('rope-live'); scheduleGlide(220);
   });
   hPil.on('dragend', () => { save(); bus.emit('refresh-light'); });
 
   // poignée VENT : oriente le vent DE CETTE CORDE, pas un vent global
   const wPos = dest(r.lat, r.lng, r.wind.dir, r.len * 1.35);
-  const hWind = L.marker(wPos, { icon: windIcon, draggable: true,
-    title: 'Direction du vent sur ce spot', zIndexOffset: 810 }).addTo(handleLayer);
+  const hWind = L.marker(wPos, { icon: windIcon(), draggable: true,
+    title: t('handle.wind'), zIndexOffset: 810 }).addTo(handleLayer);
   hWind.on('drag', e => {
     const { brg } = distBearing(r, e.target.getLatLng());
     r.wind.dir = norm360(Math.round(brg));
     r.wind.src = 'manual'; r.wind.at = null;
-    touch(r); drawRopes(); redrawHandlePositions(); bus.emit('rope-live'); scheduleGlide();
+    touch(r); updateRopeShapes(r); redrawHandlePositions(); bus.emit('rope-live'); scheduleGlide(220);
   });
   hWind.on('dragend', () => { save(); bus.emit('refresh-light'); });
 
@@ -230,12 +310,12 @@ export async function drawGlide() {
 
   if (g.terrain) {
     const onProgress = (done, total) =>
-      bus.emit('busy', total > 1 ? `Relief ${done}/${total}…` : 'Relief…');
-    bus.emit('busy', 'Relief…');
-    const pts = [st.pt, st.anchor, ...(g.to ? [g.to] : []), ...g.wp];
+      bus.emit('busy', total > 1 ? t('glide.reliefLoading', { done, total }) : t('glide.relief'));
+    bus.emit('busy', t('glide.relief'));
+    const area = [st.pt, st.anchor, ...routePoints()];
     try {
       const r1 = await dem.ensureCircle(st.pt, reachEstimate, z, onProgress);
-      await dem.ensurePoints(pts, 1500, z, onProgress);
+      await dem.ensurePoints(area, 1500, z, onProgress);
       if (token !== glideToken) return;
       demOk = r1.failed === 0 || r1.total === 0 || r1.failed < r1.total;
       if (r1.failed) demMsg = `${r1.failed} tuile(s) de relief manquante(s)`;
@@ -287,7 +367,8 @@ export async function drawGlide() {
   }
 
   // --- itinéraire ---
-  const route = [st.pt, ...(g.to ? [g.to] : []), ...g.wp];
+  const pts = routePoints();
+  const route = [st.pt, ...pts];
   const withTerrain = g.terrain && demOk;
   const legs = [];
   let cumDh = 0, cumDhBest = 0, cumD = 0, cumT = 0, worst = 'ok';
@@ -311,30 +392,42 @@ export async function drawGlide() {
     const v = clearPlan >= g.margin ? 'ok' : clearBest >= g.margin ? 'warn' : 'no';
     if (v === 'no') worst = 'no'; else if (v === 'warn' && worst === 'ok') worst = 'warn';
 
+    // altitudes au point d'arrivée du segment : c'est ce que l'interface affiche
+    // pour chaque étape (« sol 1352 m, arrivée à 1571 m = 219 m au-dessus »).
+    const endGround = withTerrain ? elev(b.lat, b.lng) : 0;
+    const endAlt = withTerrain ? cl.altEnd : st.agl - cumDh;
     legs.push({ i, D: m.D, brg: m.brg, dh: m.dh, dhBest: mb.dh, comp: m.comp, t: m.t, gs: m.gs,
-                minClear: clearPlan, minClearBest: clearBest, minAt: cl.minAt, v });
+                minClear: clearPlan, minClearBest: clearBest, minAt: cl.minAt, v,
+                endGround, endAlt, endClear: endAlt - endGround });
     profile.push({ offset: cumD - m.D, leg: cl, legBest: clB });
     alt = cl.altEnd; altBest = clB.altEnd;
     L.polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: SEG[v], weight: 2.5, opacity: .95,
       dashArray: '5 6', interactive: false }).addTo(glideLayer);
   }
 
-  // --- marqueurs ---
+  // --- marqueurs : D au départ, étapes numérotées, A au dernier point ---
   if (!st.rope) {
     const mk = L.marker([st.pt.lat, st.pt.lng], { icon: dotIcon('#43ccd6', 'D'), draggable: true,
       zIndexOffset: 600 }).addTo(glideLayer);
-    mk.on('drag', e => { const p = e.target.getLatLng();
-      g.from = { lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) }; scheduleGlide(60); });
-    mk.on('dragend', () => { save(); bus.emit('refresh-light'); });
+    mk.on('drag', e => {
+      const p = e.target.getLatLng();
+      g.from = { lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) };
+      scheduleGlide(200);
+    });
+    mk.on('dragend', () => { save(); bus.emit('refresh-light'); scheduleGlide(60); });
   }
-  route.slice(1).forEach((p, idx) => {
-    const mk = L.marker([p.lat, p.lng], { icon: dotIcon('#f2a23d', idx === 0 ? 'A' : String(idx + 1)),
+  pts.forEach((p, idx) => {
+    const last = idx === pts.length - 1;
+    const mk = L.marker([p.lat, p.lng], { icon: dotIcon('#f2a23d', last ? 'A' : String(idx + 1)),
       draggable: true, zIndexOffset: 600 }).addTo(glideLayer);
-    mk.on('drag', e => { const q = e.target.getLatLng();
-      const t = { lat: +q.lat.toFixed(6), lng: +q.lng.toFixed(6) };
-      if (idx === 0) g.to = t; else g.wp[idx - 1] = t;
-      scheduleGlide(60); });
-    mk.on('dragend', () => { save(); bus.emit('refresh-light'); });
+    mk.on('drag', e => {
+      const q = e.target.getLatLng();
+      const next = routePoints();
+      next[idx] = { lat: +q.lat.toFixed(6), lng: +q.lng.toFixed(6) };
+      setRoutePoints(next);
+      scheduleGlide(200);
+    });
+    mk.on('dragend', () => { save(); bus.emit('refresh-light'); scheduleGlide(60); });
   });
 
   lastGlide = { legs, cumD, cumDh, cumDhBest, cumT, worst, alt0, groundAtAnchor, agl: st.agl,
@@ -345,29 +438,29 @@ export async function drawGlide() {
 
 /* ---------- clics sur la carte ---------- */
 
-export const arm = { addRope: false, target: false };
+/* Ce qu'un clic sur la carte va poser. Un seul armement à la fois, et on
+   désarme toujours après : c'est la lisibilité qui manquait. */
+export const arm = { addRope: false, point: null };   // point : null | 'from' | 'add'
+export function disarm() { arm.addRope = false; arm.point = null; }
 
 map.on('click', e => {
-  const { lat, lng } = e.latlng;
+  const p = { lat: +e.latlng.lat.toFixed(6), lng: +e.latlng.lng.toFixed(6) };
   if (arm.addRope) {
-    arm.addRope = false;
-    addRope(lat, lng);
-    save(); bus.emit('disarm'); bus.emit('refresh');
-    return;
+    disarm();
+    addRope(p.lat, p.lng);
+  } else if (arm.point === 'from') {
+    disarm();
+    state.glide.ropeId = null;
+    state.glide.from = p;
+  } else if (arm.point === 'add') {
+    disarm();
+    addRoutePoint(p);
+  } else if (!state.ropes.length && !state.glide.on) {
+    addRope(p.lat, p.lng);                       // tout premier usage
+  } else {
+    return;                                       // sinon : pas de création accidentelle
   }
-  if (arm.target) {
-    arm.target = false;
-    const p = { lat: +lat.toFixed(6), lng: +lng.toFixed(6) };
-    if (!state.glide.ropeId && !state.glide.from) state.glide.from = p;
-    else if (!state.glide.to) state.glide.to = p;
-    else state.glide.wp.push(p);
-    save(); bus.emit('disarm'); bus.emit('refresh');
-    return;
-  }
-  if (!state.ropes.length) {
-    arm.addRope = false; addRope(lat, lng);
-    save(); bus.emit('disarm'); bus.emit('refresh');
-  }
+  save(); bus.emit('disarm'); bus.emit('refresh');
 });
 
 /** recentre sur une corde — « cliquer une corde nous positionne dessus » */
@@ -387,8 +480,7 @@ export function fitAll() {
   const pts = state.ropes.map(r => [r.lat, r.lng]);
   const g = state.glide;
   if (g.from) pts.push([g.from.lat, g.from.lng]);
-  if (g.to) pts.push([g.to.lat, g.to.lng]);
-  g.wp.forEach(w => pts.push([w.lat, w.lng]));
+  routePoints().forEach(w => pts.push([w.lat, w.lng]));
   const bottom = window.innerWidth < 860 ? 90 : 40;
   if (pts.length === 1) map.setView(pts[0], 15);
   else if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.25),

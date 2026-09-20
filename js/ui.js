@@ -1,5 +1,5 @@
-/* ui.js — panneau, lectures et contrôles. Une seule page : plus d'onglets de
-   mode, la corde sélectionnée et le plané cohabitent dans la même colonne. */
+/* ui.js — panneau, lectures et contrôles. Une seule page : la corde
+   sélectionnée et le plané cohabitent dans la même colonne. */
 'use strict';
 
 import { norm360, cardinal, fmtM, fmtArea, esc, D2R, R2D } from './geo.js';
@@ -7,20 +7,23 @@ import { ropePilot, windowArea } from './geomrope.js';
 import { WINGS } from './wings.js';
 import { state, selRope, glideRope, ropeName, windContext, setActiveWind, applyWing,
          selectRope, removeRope, touch, save, encodeShare, snapshot,
-         mergeDocs, applyMerged, normRope } from './store.js';
+         mergeDocs, applyMerged, normRope, routePoints, removeRoutePoint } from './store.js';
 import { forecast, nearestSlot, slotLabel } from './wind.js';
 import * as sync from './sync.js';
 import { toSvg } from './qr.js';
-import { map, drawRopes, drawHandles, scheduleGlide, flyToRope, arm, SEG } from './map.js';
+import { map, drawRopes, drawHandles, applySelectionStyles, scheduleGlide, flyToRope,
+         arm, disarm, SEG } from './map.js';
 import * as dem from './dem.js';
 import { bus } from './bus.js';
+import { t, lang, setLang, applyStatic, LANGS } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 // `display = ''` retire le style en ligne et laisse la feuille de style décider :
-// c'est ce qu'on veut pour les éléments masqués par un style en ligne. Pour ceux
-// que le CSS masque par défaut (#searchRes), il faut imposer une valeur.
+// bon pour ce qui est masqué en ligne. Pour ce que le CSS masque par défaut
+// (#searchRes), il faut imposer une valeur.
 const show = (el, on) => { el.style.display = on ? '' : 'none'; };
 const showBlock = (el, on) => { el.style.display = on ? 'block' : 'none'; };
+const m = v => Math.round(v) + ' m';
 
 /* ---------- cadran de vent ---------- */
 
@@ -36,12 +39,13 @@ function drawCompass() {
   const tail = P(w, r - 11), tip = P(w + 180, r - 11);
   const head = ang => ({ x: tip.x + 9 * Math.sin(ang * D2R), y: tip.y - 9 * Math.cos(ang * D2R) });
   const a1 = norm360(w + 180), h1 = head(a1 + 150), h2 = head(a1 - 150);
+  const W = lang === 'fr' ? 'O' : 'W';
   compass.innerHTML =
     `<circle cx="${c}" cy="${c}" r="${r}" fill="#0e1a16" stroke="#1e332d" stroke-width="2"/>${ticks}`
     + `<text x="${c}" y="${c - r + 19}" text-anchor="middle" class="card-n">N</text>`
     + `<text x="${c + r - 16}" y="${c + 4}" text-anchor="middle">E</text>`
     + `<text x="${c}" y="${c + r - 11}" text-anchor="middle">S</text>`
-    + `<text x="${c - r + 16}" y="${c + 4}" text-anchor="middle">O</text>`
+    + `<text x="${c - r + 16}" y="${c + 4}" text-anchor="middle">${W}</text>`
     + `<line x1="${tail.x}" y1="${tail.y}" x2="${tip.x}" y2="${tip.y}" stroke="#f2a23d" stroke-width="3" stroke-linecap="round"/>`
     + `<polyline points="${h1.x},${h1.y} ${tip.x},${tip.y} ${h2.x},${h2.y}" fill="none" stroke="#f2a23d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`
     + `<circle cx="${tail.x}" cy="${tail.y}" r="4" fill="#f2a23d"/>`;
@@ -67,16 +71,20 @@ compass.addEventListener('pointerup', () => {
 /* ---------- vent ---------- */
 
 export function renderWind() {
-  const { wind, label } = windContext();
-  $('windScope').textContent = label;
+  const { wind, rope } = windContext();
+  $('windScope').textContent = rope ? t('wind.scopeOf', { name: ropeName(rope) })
+    : state.glide.on ? t('wind.scopeFree') : t('wind.scopeGeneral');
   $('windBig').textContent = `${wind.dir}° · ${cardinal(wind.dir)} · ${wind.kt} kt`;
   $('windDir').value = wind.dir;
   $('windKt').value = wind.kt;
-  $('fcMsg').textContent = wind.src === 'forecast' && wind.at
-    ? 'prévision du ' + new Date(wind.at).toLocaleString('fr-FR',
-        { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : '';
-  $('fcMsg').className = 'msg';
+  const msg = $('fcMsg');
+  if (wind.src === 'forecast' && wind.at && !msg._live) {
+    msg.className = 'msg';
+    msg.textContent = t('wind.fromForecast', {
+      when: new Date(wind.at).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-GB',
+        { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    });
+  }
   drawCompass();
 }
 $('windDir').addEventListener('input', e => {
@@ -94,25 +102,27 @@ $('windKt').addEventListener('input', e => {
 let fcData = null;
 $('btnForecast').addEventListener('click', async () => {
   const { rope } = windContext();
-  const at = rope || glideRope() || (state.glide.from ? { lat: state.glide.from.lat, lng: state.glide.from.lng } : null)
-    || (state.ropes[0] || null) || { lat: map.getCenter().lat, lng: map.getCenter().lng };
+  const at = rope || glideRope() || state.glide.from || state.ropes[0]
+    || { lat: map.getCenter().lat, lng: map.getCenter().lng };
   const msg = $('fcMsg');
-  msg.className = 'msg'; msg.textContent = 'Récupération de la prévision…';
+  msg._live = true;
+  msg.className = 'msg'; msg.textContent = t('wind.fetching');
   try {
     fcData = await forecast(at.lat, at.lng);
     const sel = $('fcSel');
     sel.innerHTML = fcData.slots.map((s, i) =>
       `<option value="${i}">${slotLabel(s, fcData.tz)} — ${s.kt} kt ${s.dir}° ${cardinal(s.dir)}`
-      + (s.gust >= s.kt + 5 ? ` (raf. ${s.gust})` : '') + '</option>').join('');
+      + (s.gust >= s.kt + 5 ? ` (${t('wind.gust', { g: s.gust })})` : '') + '</option>').join('');
     const i = nearestSlot(fcData.slots);
     sel.value = i;
     show(sel, true);
     applySlot(i);
     msg.className = 'msg ok';
-    msg.textContent = `Prévision ${fcData.tz}${fcData.elevation != null ? ' · sol ' + Math.round(fcData.elevation) + ' m' : ''}`;
+    msg.textContent = t('wind.forecastAt', { tz: fcData.tz })
+      + (fcData.elevation != null ? ' · ' + t('wind.groundAt', { alt: Math.round(fcData.elevation) }) : '');
   } catch (e) {
     msg.className = 'msg err';
-    msg.textContent = 'Prévision indisponible : ' + e.message;
+    msg.textContent = t('wind.unavailable', { err: e.message });
   }
 });
 function applySlot(i) {
@@ -120,8 +130,10 @@ function applySlot(i) {
   if (!s) return;
   setActiveWind(s.dir, s.kt, 'forecast', s.t);
   renderWind(); renderRopeList(); drawRopes(); drawHandles(); scheduleGlide(); save();
-  $('fcMsg').className = 'msg ok';
-  $('fcMsg').textContent = `${slotLabel(s, fcData.tz)} · ${s.kt} kt, rafales ${s.gust} kt`;
+  const msg = $('fcMsg');
+  msg._live = true;
+  msg.className = 'msg ok';
+  msg.textContent = t('wind.slotApplied', { when: slotLabel(s, fcData.tz), kt: s.kt, gust: s.gust });
 }
 $('fcSel').addEventListener('change', e => applySlot(+e.target.value));
 
@@ -132,34 +144,42 @@ const windChip = w => `<span class="wchip"><svg width="11" height="11" viewBox="
   + `stroke="#f2a23d" stroke-width="1.6" fill="none" stroke-linecap="round"/></g></svg>`
   + `${w.dir}° ${w.kt} kt</span>`;
 
+const EYE_ON = '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>';
+const EYE_OFF = '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 14 L14 2" stroke="currentColor" stroke-width="1.6"/></svg>';
+
 export function renderRopeList() {
   const list = $('ropeList');
   list.innerHTML = '';
   if (!state.ropes.length) {
-    list.innerHTML = '<div class="rope-empty">Aucune corde. Touche « + ajouter » puis la carte.</div>';
+    list.innerHTML = `<div class="rope-empty">${esc(t('ropes.empty'))}</div>`;
     $('ropeHint').textContent = '';
     return;
   }
   state.ropes.forEach((r, i) => {
     const row = document.createElement('div');
-    row.className = 'rope-row' + (r.id === state.sel ? ' sel' : '');
+    row.className = 'rope-row' + (r.id === state.sel ? ' sel' : '') + (r.hidden ? ' off' : '');
     row.innerHTML = `<span class="dot"></span><div class="main">`
-      + `<div class="nm">${esc(ropeName(r, i))}</div>`
-      + `<div class="meta">${fmtM(r.len)}${r.h ? ' · h ' + Math.round(r.h) : ''} ${windChip(r.wind)}</div>`
-      + `</div><button class="ghost edit" title="Renommer">✎</button>`
-      + `<button class="ghost del" title="Supprimer">✕</button>`;
+      + `<div class="nm">${esc(ropeName(r, i))}${r.hidden ? ` <span class="sub">(${esc(t('ropes.hidden'))})</span>` : ''}</div>`
+      + `<div class="meta">${fmtM(r.len)}${r.h ? ' · ' + t('ropes.height', { h: Math.round(r.h) }) : ''} ${windChip(r.wind)}</div>`
+      + `</div>`
+      + `<button class="ghost eye" title="${esc(t(r.hidden ? 'ropes.show' : 'ropes.hide'))}">${r.hidden ? EYE_OFF : EYE_ON}</button>`
+      + `<button class="ghost edit" title="${esc(t('ropes.rename'))}">✎</button>`
+      + `<button class="ghost del" title="${esc(t('ropes.delete'))}">✕</button>`;
     row.addEventListener('click', e => {
       if (e.target.closest('.del')) { askDelete(r, i); return; }
       if (e.target.closest('.edit')) { rename(row, r, i); return; }
+      if (e.target.closest('.eye')) { r.hidden = !r.hidden; touch(r); save(); refresh(); return; }
+      // Sélectionner une corde masquée la ramène : c'est celle sur laquelle on
+      // veut travailler, l'œil reste la commande explicite pour la recacher.
+      if (r.hidden) { r.hidden = false; touch(r); }
       selectRope(r.id);
-      flyToRope(r);                      // cliquer une corde y positionne la carte
+      flyToRope(r);
       save(); refresh();
     });
     row.addEventListener('dblclick', () => rename(row, r, i));
     list.appendChild(row);
   });
-  $('ropeHint').textContent = state.ropes.length > 1
-    ? 'Toucher une corde y recentre la carte et bascule tout sur son vent.' : '';
+  $('ropeHint').textContent = state.ropes.length > 1 ? t('ropes.hint') : '';
 }
 
 function rename(row, r, i) {
@@ -167,7 +187,7 @@ function rename(row, r, i) {
   if (!nm) return;
   const input = document.createElement('input');
   input.type = 'text'; input.className = 'rename'; input.maxLength = 40;
-  input.placeholder = 'Corde ' + (i + 1); input.value = r.name || '';
+  input.placeholder = t('ropes.default', { n: i + 1 }); input.value = r.name || '';
   nm.replaceWith(input);
   input.focus(); input.select();
   let done = false;
@@ -186,17 +206,29 @@ function rename(row, r, i) {
 }
 
 function askDelete(r, i) {
-  if (!confirm(`Supprimer « ${ropeName(r, i)} » ?`)) return;
+  if (!confirm(t('ropes.confirmDelete', { name: ropeName(r, i) }))) return;
   removeRope(r.id); save(); refresh();
 }
 
 $('btnAddRope').addEventListener('click', () => {
-  arm.addRope = !arm.addRope;
-  arm.target = false;
-  $('btnAddRope').classList.toggle('armed', arm.addRope);
-  setHint(arm.addRope ? 'Touche la carte pour poser l\'ancrage' : null);
-  if (arm.addRope) collapse(true);
+  const on = !arm.addRope;
+  disarm();
+  arm.addRope = on;
+  syncArmed();
+  if (on) collapse(true);
 });
+
+/** reflète l'état d'armement sur les boutons et l'indice de la carte */
+function syncArmed() {
+  $('btnAddRope').classList.toggle('armed', arm.addRope);
+  $('btnSetFrom').classList.toggle('armed', arm.point === 'from');
+  $('btnAddWp').classList.toggle('armed', arm.point === 'add');
+  setHint(arm.addRope ? t('ropes.placeHint')
+    : arm.point === 'from' ? t('glide.placeStart')
+    : arm.point === 'add' ? (routePoints().length ? t('glide.placeStep') : t('glide.placeArrival'))
+    : null);
+}
+bus.on('disarm', () => { disarm(); syncArmed(); });
 
 /* ---------- réglages de la corde ---------- */
 
@@ -224,19 +256,19 @@ export function renderRope() {
    affiche aussi l'altitude réelle du pilote — c'est elle qui sert au plané. */
 let altToken = 0;
 async function showAnchorAlt(r) {
-  const t = ++altToken, out = $('kAnchorAlt');
+  const tok = ++altToken, out = $('kAnchorAlt');
   const z = dem.zoomFor(1500, r.lat);
   const read = () => dem.elevAt(r.lat, r.lng, z, NaN);
   let el = read();
   if (!Number.isFinite(el)) {
     out.textContent = '…';
     try { await dem.ensureCircle({ lat: r.lat, lng: r.lng }, 400, z); } catch { /* hors-ligne */ }
-    if (t !== altToken) return;
+    if (tok !== altToken) return;
     el = read();
   }
-  if (t !== altToken || selRope()?.id !== r.id) return;
+  if (tok !== altToken || selRope()?.id !== r.id) return;
   out.textContent = Number.isFinite(el)
-    ? `${Math.round(el)} m · pilote ${Math.round(el + Math.min(r.h, r.len))} m`
+    ? t('rope.anchorAltFmt', { ground: Math.round(el), pilot: Math.round(el + Math.min(r.h, r.len)) })
     : '—';
 }
 
@@ -274,43 +306,106 @@ export function renderGlideControls() {
   if (!g.on) return;
 
   const sel = $('gStart');
-  sel.innerHTML = '<option value="">Point libre sur la carte</option>'
-    + state.ropes.map((r, i) => `<option value="${r.id}">Depuis ${esc(ropeName(r, i))}</option>`).join('');
+  sel.innerHTML = `<option value="">${esc(t('glide.startFree'))}</option>`
+    + state.ropes.map((r, i) =>
+      `<option value="${r.id}">${esc(t('glide.startFrom', { name: ropeName(r, i) }))}</option>`).join('');
   sel.value = g.ropeId || '';
 
   const rope = glideRope();
   show($('gAglRow'), !rope);
+  show($('btnSetFrom'), !rope);
+  $('btnSetFrom').textContent = g.from ? t('glide.move') : t('glide.place');
   $('gAgl').value = g.agl;
-  $('gStartInfo').innerHTML = rope
-    ? `Départ = position du pilote sur <b>${esc(ropeName(rope))}</b>, à ${Math.round(rope.h)} m.`
-      + ' Règle la hauteur dans « Réglages de la corde ».'
-    : (g.from ? '' : 'Touche « Placer une arrivée » puis la carte pour poser le départ.');
+  $('gStartRow').classList.toggle('sel', !!rope || !!g.from);
 
   const ws = $('wingSel'), ss = $('sizeSel');
   ws.innerHTML = Object.entries(WINGS).map(([k, w]) =>
     `<option value="${k}">${esc(w.name)}</option>`).join('');
   ws.value = g.wingKey;
   ss.innerHTML = Object.keys(WINGS[g.wingKey].sizes).map(s =>
-    `<option value="${s}">${s}</option>`).join('');
+    `<option value="${s}">${esc(s)}</option>`).join('');
   ss.value = g.wingSize;
   $('gVx').value = g.vx; $('gFbest').value = g.fBest; $('gFplan').value = g.fPlan;
   $('gMargin').value = g.margin;
   $('gTerrain').checked = g.terrain;
-  $('gTerrainMsg').textContent = g.terrain
-    ? 'La zone atteignable s\'arrête là où le sol rattrape la trajectoire.'
-    : 'Sol plat supposé : la zone est le cercle décalé théorique.';
+  $('kClearLabel').textContent = t(g.terrain ? 'glide.clearLabelTerrain' : 'glide.clearLabelFlat');
+  renderRoute(lastGlide);
+}
+
+/** Le départ et les points du trajet, avec leurs altitudes. C'est ici qu'on
+    lit « je pars de 1790 m et j'arrive 219 m au-dessus du sol ». */
+function renderRoute(g) {
+  const rope = glideRope(), st = state.glide;
+  const info = $('gStartInfo');
+  if (rope) {
+    info.innerHTML = esc(t('glide.startOnRope', { name: ropeName(rope), h: Math.round(rope.h) }))
+      + (g && g.terrain ? '<br>' + t('glide.startInfo',
+          { ground: Math.round(g.groundAtAnchor), agl: Math.round(g.agl), alt: Math.round(g.alt0) }) : '');
+  } else if (!st.from) {
+    info.textContent = t('glide.startNotPlaced');
+  } else {
+    info.innerHTML = g && g.terrain
+      ? t('glide.startInfo', { ground: Math.round(g.groundAtAnchor), agl: Math.round(g.agl), alt: Math.round(g.alt0) })
+      : `${st.from.lat.toFixed(4)}, ${st.from.lng.toFixed(4)}`;
+  }
+
+  const pts = routePoints(), box = $('gRoute');
+  if (!pts.length) {
+    box.innerHTML = `<div class="pt-empty">${esc(t('glide.noArrival'))}</div>`;
+    return;
+  }
+  box.innerHTML = '';
+  pts.forEach((p, i) => {
+    const last = i === pts.length - 1;
+    const leg = g && g.legs ? g.legs[i] : null;
+    const row = document.createElement('div');
+    row.className = 'ptrow';
+    let detail;
+    if (leg && g.terrain) {
+      const vars = { ground: Math.round(leg.endGround), alt: Math.round(leg.endAlt),
+                     clear: Math.round(leg.endClear) };
+      detail = `<div class="sub pt-info${leg.endClear < 0 ? ' no' : ''}">`
+        + (leg.endClear >= 0 ? t('glide.ptInfo', vars) : t('glide.ptUnreached', vars)) + '</div>';
+    } else if (leg) {
+      detail = `<div class="sub pt-info${leg.minClear < 0 ? ' no' : ''}">`
+        + t('glide.legLeft', { m: Math.round(leg.minClear) }) + '</div>';
+    } else {
+      detail = `<div class="sub pt-info">${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}</div>`;
+    }
+    row.innerHTML = `<span class="pt-tag">${last ? 'A' : i + 1}</span><div class="pt-main">`
+      + `<div class="pt-name">${esc(last ? t('glide.arrival') : t('glide.step', { n: i + 1 }))}</div>`
+      + detail + `</div><button class="ghost pt-act del" title="${esc(t('ropes.delete'))}">✕</button>`;
+    row.querySelector('.del').addEventListener('click', () => {
+      removeRoutePoint(i); save(); refresh();
+    });
+    box.appendChild(row);
+  });
 }
 
 $('gOn').addEventListener('change', e => {
   state.glide.on = e.target.checked;
   if (state.glide.on && !state.glide.ropeId && !state.glide.from && selRope())
     state.glide.ropeId = state.sel;
-  save(); refresh();
+  disarm(); save(); refresh();
 });
 $('gStart').addEventListener('change', e => {
   state.glide.ropeId = e.target.value || null;
   if (state.glide.ropeId) selectRope(state.glide.ropeId);
   save(); refresh();
+});
+$('btnSetFrom').addEventListener('click', () => {
+  const on = arm.point !== 'from';
+  disarm();
+  arm.point = on ? 'from' : null;
+  syncArmed();
+  if (on) collapse(true);
+});
+$('btnAddWp').addEventListener('click', () => {
+  const on = arm.point !== 'add';
+  disarm();
+  arm.point = on ? 'add' : null;
+  syncArmed();
+  if (on) collapse(true);
 });
 $('gAgl').addEventListener('input', e => {
   const v = +e.target.value;
@@ -329,27 +424,12 @@ $('sizeSel').addEventListener('change', e => {
   .forEach(([id, key]) => $(id).addEventListener('input', e => {
     const v = +e.target.value;
     if (!Number.isFinite(v)) return;
-    // saisie libre : on ne retouche pas la voile sélectionnée, seulement le réglage
-    state.glide[key] = v;
+    state.glide[key] = v;          // saisie libre : la voile choisie n'est pas retouchée
     scheduleGlide(); save();
   }));
 $('gTerrain').addEventListener('change', e => {
   state.glide.terrain = e.target.checked;
   renderGlideControls(); scheduleGlide(); save();
-});
-$('btnTarget').addEventListener('click', () => {
-  arm.target = !arm.target; arm.addRope = false;
-  $('btnAddRope').classList.remove('armed');
-  $('btnTarget').classList.toggle('armed', arm.target);
-  const needStart = !state.glide.ropeId && !state.glide.from;
-  setHint(arm.target ? (needStart ? 'Touche la carte : d\'abord le <b>départ</b>' : 'Touche la carte pour l\'<b>arrivée</b>') : null);
-  if (arm.target) collapse(true);
-});
-$('btnGReset').addEventListener('click', () => {
-  state.glide.to = null; state.glide.wp = [];
-  if (!state.glide.ropeId) state.glide.from = null;
-  arm.target = false; $('btnTarget').classList.remove('armed');
-  save(); refresh();
 });
 
 /* lectures du plané — alimentées par l'événement « glide » de la carte */
@@ -362,15 +442,15 @@ bus.on('glide', g => {
     ['kReach', 'kReachMax', 'kDist', 'kBrg', 'kComp', 'kDrop', 'kClear', 'kTime']
       .forEach(id => { $(id).textContent = '—'; });
     $('gLegs').innerHTML = '';
-    hideProfile();
-    renderGrip();
+    hideProfile(); renderRoute(null); renderGrip();
     return;
   }
   $('kReach').textContent = fmtM(g.reachDown);
   // en montagne la meilleure direction n'est pas celle du vent mais celle où le
   // sol descend : on affiche les deux
   $('kReachMax').textContent = g.reachMax
-    ? `${fmtM(g.reachMax)} vers ${Math.round(g.reachMaxAz)}° ${cardinal(g.reachMaxAz)}` : '—';
+    ? t('glide.reachMaxFmt', { d: fmtM(g.reachMax), brg: Math.round(g.reachMaxAz),
+                               card: cardinal(g.reachMaxAz) }) : '—';
   const legs = g.legs;
   if (!legs.length) {
     show(vd, false);
@@ -380,36 +460,39 @@ bus.on('glide', g => {
   } else {
     const last = legs[legs.length - 1];
     const minClear = Math.min(...legs.map(l => l.minClear));
+    const blockedByGround = g.terrain && legs.some(l => l.v === 'no' && l.minClear < 0);
     show(vd, true);
     vd.className = 'verdict ' + g.worst;
-    const blockedByGround = g.terrain && legs.some(l => l.v === 'no' && l.minClear < 0);
-    vd.textContent = g.worst === 'ok' ? '✓ Atteignable avec la marge demandée'
-      : g.worst === 'warn' ? '⚠ Seulement au best glide — pas de marge'
-      : blockedByGround ? '✕ Le relief coupe la trajectoire' : '✕ Hors de portée';
+    vd.textContent = g.worst === 'ok' ? t('glide.verdictOk')
+      : g.worst === 'warn' ? t('glide.verdictWarn')
+      : blockedByGround ? t('glide.verdictTerrain') : t('glide.verdictFar');
     $('kDist').textContent = fmtM(g.cumD);
     $('kBrg').textContent = Math.round(last.brg) + '° ' + cardinal(last.brg);
     $('kComp').textContent = (last.comp >= 0 ? '+' : '') + last.comp.toFixed(1)
-      + ' m/s ' + (last.comp >= 0 ? '(arrière)' : '(face)');
+      + ' m/s ' + t(last.comp >= 0 ? 'glide.tailwind' : 'glide.headwind');
     $('kDrop').textContent = g.terrain
-      ? `${Math.round(g.cumDh)} m (départ ${Math.round(g.alt0)} m)`
-      : `${Math.round(g.cumDh)} m sur ${Math.round(g.agl)} m disponibles`;
-    $('kClear').textContent = Math.round(minClear) + ' m';
+      ? t('glide.dropTerrain', { dh: Math.round(g.cumDh), alt: Math.round(g.alt0) })
+      : t('glide.dropFlat', { dh: Math.round(g.cumDh), agl: Math.round(g.agl) });
+    $('kClear').textContent = m(minClear);
     $('kClear').style.color = minClear >= state.glide.margin ? '' : '#e5544d';
-    $('kClearLabel').textContent = g.terrain ? 'Marge mini sur le relief' : 'Altitude restante';
-    $('kTime').textContent = g.cumT.toFixed(0) + ' s · ' + (g.cumT > 0 ? (g.cumD / g.cumT * 3.6).toFixed(0) : 0) + ' km/h';
+    $('kClearLabel').textContent = t(g.terrain ? 'glide.clearLabelTerrain' : 'glide.clearLabelFlat');
+    $('kTime').textContent = g.cumT.toFixed(0) + ' s · '
+      + (g.cumT > 0 ? (g.cumD / g.cumT * 3.6).toFixed(0) : 0) + ' km/h';
     $('gLegs').innerHTML = legs.map((l, i) => {
-      const from = i === 0 ? 'D' : (i === 1 ? 'A' : String(i + 1));
-      const to = i === 0 ? 'A' : String(i + 2);
+      const from = i === 0 ? 'D' : String(i);
+      const to = i === legs.length - 1 ? 'A' : String(i + 1);
       return `<div class="kv"><span class="k">${from}→${to} ${fmtM(l.D)} · ${Math.round(l.brg)}°</span>`
-        + `<span class="v" style="color:${SEG[l.v]}">${g.terrain ? 'marge' : 'reste'} ${Math.round(l.minClear)} m</span></div>`;
+        + `<span class="v" style="color:${SEG[l.v]}">`
+        + t(g.terrain ? 'glide.legMargin' : 'glide.legLeft', { m: Math.round(l.minClear) })
+        + '</span></div>';
     }).join('');
     drawProfile(g);
   }
-  if (g.over) { vd.className = 'verdict no'; vd.textContent = '✕ Vent ≥ vitesse air : pas de pénétration'; show(vd, true); }
-  $('gTerrainMsg').textContent = g.demMsg || (state.glide.terrain
-    ? 'La zone atteignable s\'arrête là où le sol rattrape la trajectoire.'
-    : 'Sol plat supposé : la zone est le cercle décalé théorique.');
+  if (g.over) { vd.className = 'verdict no'; vd.textContent = t('glide.verdictWind'); show(vd, true); }
+  $('gTerrainMsg').textContent = g.demMsg
+    || t(state.glide.terrain ? 'glide.terrainOn' : 'glide.terrainOff');
   $('gTerrainMsg').className = g.demMsg ? 'sub msg warn' : 'sub';
+  renderRoute(g);
   renderGrip();
 });
 
@@ -464,7 +547,7 @@ function drawProfile(g) {
   ctx.fillStyle = '#8b735566'; ctx.fill();
   ctx.strokeStyle = '#8b7355'; ctx.lineWidth = 1.4; ctx.stroke();
 
-  const line = (arr, color, dash) => {                  // trajectoires
+  const line = (arr, color, dash) => {
     ctx.setLineDash(dash); ctx.beginPath();
     arr.forEach((p, i) => i ? ctx.lineTo(X(p.d), Y(p.alt)) : ctx.moveTo(X(p.d), Y(p.alt)));
     ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
@@ -478,7 +561,7 @@ function drawProfile(g) {
   ctx.setLineDash([2, 3]); ctx.beginPath();
   ctx.moveTo(X(worst.d), Y(worst.ground)); ctx.lineTo(X(worst.d), Y(worst.alt));
   ctx.stroke(); ctx.setLineDash([]);
-  $('profNote').textContent = `marge mini ${Math.round(clear)} m à ${fmtM(worst.d)}`;
+  $('profNote').textContent = t('prof.minMargin', { m: Math.round(clear), d: fmtM(worst.d) });
   $('profNote').style.color = clear >= state.glide.margin ? '#79d29a' : '#e5544d';
 }
 
@@ -491,13 +574,13 @@ function flash(el, text, cls = 'msg ok', ms = 5000) {
 }
 async function copyLink(ropes) {
   const url = location.origin + location.pathname + encodeShare(ropes);
-  try { await navigator.clipboard.writeText(url); flash($('shareMsg'), 'Lien copié ✓'); }
-  catch { window.prompt('Copier le lien :', url); }
+  try { await navigator.clipboard.writeText(url); flash($('shareMsg'), t('share.copied')); }
+  catch { window.prompt(t('share.prompt'), url); }
 }
 $('btnShare').addEventListener('click', () => copyLink(state.ropes));
 $('btnShareOne').addEventListener('click', () => {
   const r = selRope();
-  if (!r) return flash($('shareMsg'), 'Aucune corde sélectionnée', 'msg err');
+  if (!r) return flash($('shareMsg'), t('share.noRope'), 'msg err');
   copyLink([r]);
 });
 
@@ -508,8 +591,11 @@ export function renderSync() {
   show($('syncOff'), !on);
   show($('syncOn'), on);
   $('syncSummary').textContent = on
-    ? 'Synchro active' + (state.sync.lastAt ? ' — ' + new Date(state.sync.lastAt).toLocaleString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '')
-    : 'Synchro entre mes appareils';
+    ? (state.sync.lastAt
+        ? t('sync.activeAt', { t: new Date(state.sync.lastAt).toLocaleString(
+            lang === 'fr' ? 'fr-FR' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) })
+        : t('sync.active'))
+    : t('sync.title');
   if (on) {
     $('syncKeyText').textContent = state.sync.key;
     if ($('qrBox').dataset.key !== state.sync.key) {
@@ -525,18 +611,18 @@ $('btnSyncOn').addEventListener('click', async () => {
 });
 $('btnSyncNow').addEventListener('click', runSync);
 $('btnSyncOff').addEventListener('click', () => {
-  if (!confirm('Oublier la clé sur cet appareil ? Le carnet local est conservé.')) return;
+  if (!confirm(t('sync.confirmForget'))) return;
   sync.forgetKey(); renderSync();
 });
 export async function runSync() {
   const msg = $('syncMsg');
-  msg.className = 'msg'; msg.textContent = 'Synchronisation…';
+  msg.className = 'msg'; msg.textContent = t('sync.running');
   try {
     const r = await sync.syncNow();
-    flash(msg, `À jour — ${r.ropes} corde(s)` + (r.changed ? ', carnet mis à jour' : ''));
+    flash(msg, t(r.changed ? 'sync.updated' : 'sync.upToDate', { n: r.ropes }));
     renderSync(); refresh();
   } catch (e) {
-    flash(msg, 'Échec : ' + e.message, 'msg err', 8000);
+    flash(msg, t('sync.failed', { err: e.message }), 'msg err', 8000);
   }
 }
 
@@ -549,7 +635,7 @@ $('btnExport').addEventListener('click', () => {
   a.download = `airsurfx-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  flash($('ioMsg'), `${state.ropes.length} corde(s) exportée(s)`);
+  flash($('ioMsg'), t('io.exported', { n: state.ropes.length }));
 });
 $('btnImport').addEventListener('click', () => $('fileImport').click());
 $('fileImport').addEventListener('change', async e => {
@@ -557,27 +643,19 @@ $('fileImport').addEventListener('change', async e => {
   if (!f) return;
   try {
     const d = JSON.parse(await f.text());
-    if (!Array.isArray(d.ropes)) throw new Error('fichier non reconnu');
+    if (!Array.isArray(d.ropes)) throw new Error('format');
     const before = state.ropes.length;
     applyMerged(mergeDocs({ ropes: state.ropes, deleted: state.deleted },
                           { ropes: d.ropes.map(normRope).filter(Boolean), deleted: d.deleted || [] }));
     save(); refresh();
-    flash($('ioMsg'), `Fusionné : ${before} → ${state.ropes.length} corde(s)`);
+    flash($('ioMsg'), t('io.merged', { before, after: state.ropes.length }));
   } catch (err) {
-    flash($('ioMsg'), 'Import impossible : ' + err.message, 'msg err');
+    flash($('ioMsg'), t('io.failed', { err: err.message }), 'msg err');
   }
   e.target.value = '';
 });
 
-/* ---------- indices, occupation, feuille ---------- */
-
-/** remet les boutons « armés » au repos — appelé dès qu'un clic carte a servi */
-bus.on('disarm', () => {
-  arm.addRope = false; arm.target = false;
-  $('btnAddRope').classList.remove('armed');
-  $('btnTarget').classList.remove('armed');
-  setHint(null);
-});
+/* ---------- indices, occupation ---------- */
 
 export function setHint(html) {
   const el = $('hint');
@@ -591,9 +669,34 @@ bus.on('busy', txt => {
   el.classList.toggle('on', !!txt);
 });
 
-const panel = $('panel');
-export function collapse(down) { panel.classList.toggle('down', down); }
-$('grip').addEventListener('click', () => collapse(!panel.classList.contains('down')));
+/* ---------- feuille du panneau ---------- */
+
+const panel = $('panel'), grip = $('grip');
+export function collapse(down) {
+  panel.classList.toggle('down', down);
+  grip.setAttribute('aria-expanded', String(!down));
+  grip.setAttribute('aria-label', t(down ? 'panel.open' : 'panel.close'));
+}
+/* Clic = bascule. Glissement vertical = ouvre vers le haut, referme vers le bas :
+   c'est le geste attendu d'une feuille qui dépasse en bas d'écran. */
+let gripY = null, gripMoved = false;
+grip.addEventListener('pointerdown', e => {
+  gripY = e.clientY; gripMoved = false;
+  grip.setPointerCapture(e.pointerId);
+});
+grip.addEventListener('pointermove', e => {
+  if (gripY === null) return;
+  const dy = e.clientY - gripY;
+  if (Math.abs(dy) < 26) return;
+  gripMoved = true;
+  collapse(dy > 0);
+  gripY = null;
+});
+grip.addEventListener('pointerup', () => {
+  if (gripY !== null && !gripMoved) collapse(!panel.classList.contains('down'));
+  gripY = null;
+});
+grip.addEventListener('pointercancel', () => { gripY = null; });
 
 export function renderGrip() {
   const r = selRope(), g = state.glide;
@@ -602,10 +705,29 @@ export function renderGrip() {
   else bits.push('<b>AirsurfX</b>');
   if (g.on) {
     const v = lastGlide ? { ok: '✓', warn: '⚠', no: '✕' }[lastGlide.worst] : null;
-    bits.push('plané ' + (v || '·'));
+    bits.push(t('glide.title').toLowerCase() + ' ' + (v || '·'));
   }
   $('gripRead').innerHTML = bits.join(' — ');
 }
+
+/* ---------- langue ---------- */
+
+function renderLang() {
+  $('langSel').querySelectorAll('button').forEach(b => {
+    b.classList.toggle('on', b.dataset.lang === lang);
+    b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
+  });
+}
+$('langSel').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  setLang(b.dataset.lang, () => {
+    renderLang();
+    refresh();
+    if (lastGlide) drawProfile(lastGlide);
+  });
+});
+
 /* ---------- recherche & géolocalisation ---------- */
 
 const searchBox = $('searchBox'), searchRes = $('searchRes');
@@ -617,7 +739,7 @@ searchBox.addEventListener('input', () => {
   searchTimer = setTimeout(async () => {
     try {
       const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q='
-        + encodeURIComponent(q), { headers: { 'Accept-Language': 'fr' } });
+        + encodeURIComponent(q), { headers: { 'Accept-Language': lang } });
       const items = await r.json();
       searchRes.innerHTML = '';
       items.forEach(it => {
@@ -642,19 +764,25 @@ $('btnGeo').addEventListener('click', () => {
   if (!navigator.geolocation) return;
   navigator.geolocation.getCurrentPosition(
     p => map.setView([p.coords.latitude, p.coords.longitude], 16),
-    () => flash($('shareMsg'), 'Position indisponible', 'msg err'),
+    () => flash($('shareMsg'), t('geo.unavailable'), 'msg err'),
     { enableHighAccuracy: true, timeout: 8000 });
 });
 
 /* ---------- rafraîchissement global ---------- */
 
 export function refresh() {
+  applyStatic();
+  renderLang();
   renderRopeList(); renderRope(); renderWind(); renderGlideControls(); renderSync(); renderGrip();
+  syncArmed();
   drawRopes(); drawHandles(); scheduleGlide(0);
-  setHint(state.ropes.length || state.glide.on ? null : 'Touche la carte pour poser ta première corde');
+  if (!arm.addRope && !arm.point)
+    setHint(state.ropes.length || state.glide.on ? null : t('ropes.firstHint'));
 }
 bus.on('refresh', refresh);
-bus.on('refresh-light', () => { renderRopeList(); renderRope(); renderWind(); renderGrip(); });
-// le vent se règle AUSSI depuis la carte (poignée orange) : le cadran doit suivre
+bus.on('refresh-light', () => {
+  renderRopeList(); renderRope(); renderWind(); renderGrip(); renderRoute(lastGlide);
+});
+// le vent et la longueur se règlent AUSSI depuis la carte : les lectures suivent
 bus.on('rope-live', () => { renderRope(); renderWind(); renderGrip(); });
 window.addEventListener('resize', () => { if (lastGlide) drawProfile(lastGlide); });

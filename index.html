@@ -24,16 +24,20 @@
   <div id="topbar">
     <div class="brand">Airsurf<span class="x">X</span></div>
     <div id="searchWrap">
-      <input id="searchBox" type="text" placeholder="Chercher un spot…" autocomplete="off" enterkeyhint="search">
+      <input id="searchBox" type="text" data-i18n-ph="search.ph" data-i18n-aria="search.aria"
+             autocomplete="off" enterkeyhint="search">
       <div id="searchRes"></div>
     </div>
-    <button id="btnGeo" class="icon" title="Ma position" aria-label="Ma position">📍</button>
+    <div id="langSel" role="group" aria-label="Language / Langue">
+      <button type="button" data-lang="fr">FR</button><button type="button" data-lang="en">EN</button>
+    </div>
+    <button id="btnGeo" class="icon" data-i18n-title="geo.title" data-i18n-aria="geo.title">📍</button>
   </div>
 
   <div id="shared" class="hide">
     <span id="sharedText"></span>
-    <button id="btnAdoptShared" class="primary">Ajouter à mon carnet</button>
-    <button id="btnDropShared">Revenir au mien</button>
+    <button id="btnAdoptShared" class="primary" data-i18n="share.adopt">Ajouter à mon carnet</button>
+    <button id="btnDropShared" data-i18n="share.drop">Revenir au mien</button>
   </div>
 
   <div id="hint" class="hide"></div>
@@ -42,68 +46,73 @@
   <div id="profile">
     <canvas id="profCanvas"></canvas>
     <div id="profLegend">
-      <span><i style="background:#8b7355"></i>relief<span class="long"> sous la trajectoire</span></span>
-      <span><i style="background:#79d29a"></i><span class="long">plané </span>finesse prudente</span>
-      <span><i style="background:#cdeede"></i><span class="long">plané </span>best glide</span>
+      <span><i style="background:#8b7355"></i><span data-i18n="prof.terrain">relief</span><span class="long" data-i18n="prof.terrainLong"></span></span>
+      <span><i style="background:#79d29a"></i><span class="long" data-i18n="prof.planLong"></span><span data-i18n="prof.plan">finesse prudente</span></span>
+      <span><i style="background:#cdeede"></i><span class="long" data-i18n="prof.planLong"></span><span data-i18n="prof.best">best glide</span></span>
       <span id="profNote"></span>
     </div>
   </div>
 
-  <div id="panel">
-    <div id="grip"><div class="bar"></div><div id="gripRead">AirsurfX</div></div>
+  <div id="panel" class="down">
+    <button id="grip" type="button" aria-expanded="false" data-i18n-aria="panel.open">
+      <span class="grip-icon"><i></i><i></i><i></i></span>
+      <span id="gripRead">AirsurfX</span>
+    </button>
     <div id="panelBody">
 
       <!-- ============ CORDES ============ -->
       <section>
-        <h2>Cordes <span class="side"><button id="btnAddRope" class="ghost">+ ajouter</button></span></h2>
+        <h2><span data-i18n="ropes.title">Cordes</span>
+          <span class="side"><button id="btnAddRope" class="ghost" data-i18n="ropes.add">+ ajouter</button></span>
+        </h2>
         <div id="ropeList"></div>
         <div class="sub" id="ropeHint" style="margin-top:6px"></div>
       </section>
 
       <!-- ============ CORDE SÉLECTIONNÉE ============ -->
       <section id="secRope">
-        <h2>Réglages de la corde</h2>
-        <label class="fld"><span class="lab">Longueur</span>
+        <h2 data-i18n="rope.title">Réglages de la corde</h2>
+        <label class="fld"><span class="lab" data-i18n="rope.length">Longueur</span>
           <span class="ctl">
             <input id="ropeRange" type="range" min="20" max="1000" step="5">
             <input id="ropeNum" type="number" min="1" max="5000" step="1"><span class="unit">m</span>
           </span>
         </label>
-        <label class="fld"><span class="lab">Hauteur du pilote</span>
+        <label class="fld"><span class="lab" data-i18n="rope.pilotHeight">Hauteur du pilote</span>
           <span class="ctl">
             <input id="hRange" type="range" min="0" max="1000" step="1">
             <input id="hNum" type="number" min="0" step="1"><span class="unit">m</span>
           </span>
         </label>
-        <label class="fld"><span class="lab">Position fenêtre</span>
+        <label class="fld"><span class="lab" data-i18n="rope.windowPos">Position fenêtre</span>
           <span class="ctl">
             <input id="posRange" type="range" min="-90" max="90" step="1">
             <input id="posNum" type="number" step="1"><span class="unit">°</span>
           </span>
         </label>
         <details>
-          <summary>Ouverture de la fenêtre</summary>
-          <label class="fld"><span class="lab">Demi-angle</span>
+          <summary data-i18n="rope.aperture">Ouverture de la fenêtre</summary>
+          <label class="fld"><span class="lab" data-i18n="rope.halfAngle">Demi-angle</span>
             <span class="ctl">
               <input id="secRange" type="range" min="10" max="90" step="5">
               <input id="secNum" type="number" min="10" max="90" step="5"><span class="unit">°</span>
             </span>
           </label>
-          <div class="sub">45° = quart de cercle (défaut). Réduire pour un terrain obstrué.</div>
+          <div class="sub" data-i18n="rope.apertureNote"></div>
         </details>
-        <div class="kv"><span class="k">Pilote au sol à</span><span class="v" id="kRh">—</span></div>
-        <div class="kv"><span class="k">Surface fenêtre</span><span class="v" id="kArea">—</span></div>
-        <div class="kv"><span class="k">Altitude ancrage</span><span class="v" id="kAnchorAlt">—</span></div>
+        <div class="kv"><span class="k" data-i18n="rope.pilotGround">Pilote au sol à</span><span class="v" id="kRh">—</span></div>
+        <div class="kv"><span class="k" data-i18n="rope.area">Surface fenêtre</span><span class="v" id="kArea">—</span></div>
+        <div class="kv"><span class="k" data-i18n="rope.anchorAlt">Altitude ancrage</span><span class="v" id="kAnchorAlt">—</span></div>
       </section>
 
       <!-- ============ VENT ============ -->
       <section id="secWind">
-        <h2>Vent <span class="side sub" id="windScope"></span></h2>
+        <h2><span data-i18n="wind.title">Vent</span> <span class="side sub" id="windScope"></span></h2>
         <div id="windWrap">
-          <svg id="compass" width="112" height="112" viewBox="0 0 112 112" aria-label="Direction du vent"></svg>
+          <svg id="compass" width="112" height="112" viewBox="0 0 112 112"></svg>
           <div id="windRead">
             <div id="windBig">—</div>
-            <div class="msg">d'où vient le vent</div>
+            <div class="msg" data-i18n="wind.from">d'où vient le vent</div>
             <div class="row" style="margin-top:6px">
               <input id="windDir" type="number" min="0" max="359" step="5" style="width:66px"><span class="unit">°</span>
               <input id="windKt" type="number" min="0" max="99" step="1" style="width:60px"><span class="unit">kt</span>
@@ -111,7 +120,7 @@
           </div>
         </div>
         <div class="row" style="margin-top:8px">
-          <button id="btnForecast" class="grow">🌤 Prévision à ce spot</button>
+          <button id="btnForecast" class="grow" data-i18n="wind.forecast">🌤 Prévision à ce spot</button>
         </div>
         <select id="fcSel" style="display:none;margin-top:6px"></select>
         <div class="msg" id="fcMsg" style="margin-top:4px"></div>
@@ -119,85 +128,98 @@
 
       <!-- ============ PLANÉ ============ -->
       <section id="secGlide">
-        <h2>Plané <span class="side"><label class="inline"><input type="checkbox" id="gOn"> activer</label></span></h2>
+        <h2><span data-i18n="glide.title">Plané</span>
+          <span class="side"><label class="inline"><input type="checkbox" id="gOn">
+            <span data-i18n="glide.enable">activer</span></label></span>
+        </h2>
         <div id="gBody" style="display:none">
-          <label class="fld"><span class="lab">Départ</span>
-            <span class="ctl"><select id="gStart"></select></span>
-          </label>
-          <label class="fld" id="gAglRow"><span class="lab">Hauteur sol</span>
+
+          <div class="ptrow" id="gStartRow">
+            <span class="pt-tag from">D</span>
+            <div class="pt-main">
+              <select id="gStart"></select>
+              <div class="sub pt-info" id="gStartInfo"></div>
+            </div>
+            <button class="ghost pt-act" id="btnSetFrom" data-i18n="glide.place">placer</button>
+          </div>
+          <label class="fld" id="gAglRow"><span class="lab" data-i18n="glide.heightAgl">Hauteur au-dessus du sol</span>
             <span class="ctl"><input id="gAgl" type="number" min="0" max="6000" step="10"><span class="unit">m</span></span>
           </label>
-          <div class="sub" id="gStartInfo" style="margin:2px 0 6px"></div>
 
-          <div class="row"><select id="wingSel" class="grow"></select><select id="sizeSel"></select></div>
-          <details>
-            <summary>Réglages voile & sécurité</summary>
-            <label class="fld"><span class="lab">Vitesse best glide</span> <span class="ctl"><input id="gVx" type="number" min="10" max="120" step="1"><span class="unit">km/h</span></span></label>
-            <label class="fld"><span class="lab">Finesse best</span> <span class="ctl"><input id="gFbest" type="number" min="1" max="20" step="0.1"></span></label>
-            <label class="fld"><span class="lab">Finesse prudente</span> <span class="ctl"><input id="gFplan" type="number" min="1" max="20" step="0.1"></span></label>
-            <label class="fld"><span class="lab">Marge au sol</span> <span class="ctl"><input id="gMargin" type="number" min="0" max="1000" step="5"><span class="unit">m</span></span></label>
-            <div class="sub">Les finesses sont des <b>estimations</b> (Flare ne publie pas de polaire). À recaler sur tes tracklogs.</div>
-          </details>
-
-          <label class="inline" style="margin:8px 0"><input type="checkbox" id="gTerrain"> Tenir compte du relief</label>
-          <div class="sub" id="gTerrainMsg"></div>
-
-          <div class="row" style="margin-top:8px">
-            <button id="btnTarget" class="grow">🎯 Placer une arrivée</button>
-            <button id="btnGReset" class="icon" title="Effacer l'itinéraire">✕</button>
-          </div>
+          <h2 style="margin-top:12px"><span data-i18n="glide.route">Itinéraire</span>
+            <span class="side"><button class="ghost" id="btnAddWp" data-i18n="glide.addStep">+ étape</button></span>
+          </h2>
+          <div id="gRoute"></div>
 
           <div class="verdict" id="gVerdict" style="display:none"></div>
-          <div class="kv"><span class="k">Portée sous le vent</span><span class="v" id="kReach">—</span></div>
-          <div class="kv"><span class="k">Portée maximale</span><span class="v" id="kReachMax">—</span></div>
-          <div id="gLegs"></div>
+          <div class="kv"><span class="k" data-i18n="glide.reachDown">Portée sous le vent</span><span class="v" id="kReach">—</span></div>
+          <div class="kv"><span class="k" data-i18n="glide.reachMax">Portée maximale</span><span class="v" id="kReachMax">—</span></div>
+
+          <div class="row" style="margin-top:10px"><select id="wingSel" class="grow"></select><select id="sizeSel"></select></div>
+          <label class="inline" style="margin:8px 0"><input type="checkbox" id="gTerrain">
+            <span data-i18n="glide.terrain">Tenir compte du relief</span></label>
+          <div class="sub" id="gTerrainMsg"></div>
+
+          <details>
+            <summary data-i18n="glide.wingSettings">Réglages voile & sécurité</summary>
+            <label class="fld"><span class="lab" data-i18n="glide.speed">Vitesse best glide</span>
+              <span class="ctl"><input id="gVx" type="number" min="10" max="120" step="1"><span class="unit">km/h</span></span></label>
+            <label class="fld"><span class="lab" data-i18n="glide.fBest">Finesse best</span>
+              <span class="ctl"><input id="gFbest" type="number" min="1" max="20" step="0.1"></span></label>
+            <label class="fld"><span class="lab" data-i18n="glide.fPlan">Finesse prudente</span>
+              <span class="ctl"><input id="gFplan" type="number" min="1" max="20" step="0.1"></span></label>
+            <label class="fld"><span class="lab" data-i18n="glide.margin">Marge au sol</span>
+              <span class="ctl"><input id="gMargin" type="number" min="0" max="1000" step="5"><span class="unit">m</span></span></label>
+            <div class="sub" data-i18n-html="glide.wingNote"></div>
+          </details>
           <details id="gDetails">
-            <summary>Détail du trajet</summary>
-            <div class="kv"><span class="k">Distance</span><span class="v" id="kDist">—</span></div>
-            <div class="kv"><span class="k">Cap</span><span class="v" id="kBrg">—</span></div>
-            <div class="kv"><span class="k">Composante vent</span><span class="v" id="kComp">—</span></div>
-            <div class="kv"><span class="k">Altitude consommée</span><span class="v" id="kDrop">—</span></div>
+            <summary data-i18n="glide.details">Détail du trajet</summary>
+            <div class="kv"><span class="k" data-i18n="glide.distance">Distance</span><span class="v" id="kDist">—</span></div>
+            <div class="kv"><span class="k" data-i18n="glide.bearing">Cap</span><span class="v" id="kBrg">—</span></div>
+            <div class="kv"><span class="k" data-i18n="glide.windComp">Composante vent</span><span class="v" id="kComp">—</span></div>
+            <div class="kv"><span class="k" data-i18n="glide.drop">Altitude consommée</span><span class="v" id="kDrop">—</span></div>
             <div class="kv"><span class="k" id="kClearLabel">Marge mini sur le relief</span><span class="v" id="kClear">—</span></div>
-            <div class="kv"><span class="k">Temps / vitesse sol</span><span class="v" id="kTime">—</span></div>
+            <div class="kv"><span class="k" data-i18n="glide.time">Temps / vitesse sol</span><span class="v" id="kTime">—</span></div>
+            <div id="gLegs"></div>
           </details>
         </div>
       </section>
 
       <!-- ============ PARTAGE & SYNCHRO ============ -->
       <section>
-        <h2>Partager & synchroniser</h2>
+        <h2 data-i18n="share.title">Partager &amp; synchroniser</h2>
         <div class="row">
-          <button id="btnShare" class="primary grow">🔗 Copier le lien</button>
-          <button id="btnShareOne" title="Partager seulement la corde sélectionnée">1 corde</button>
+          <button id="btnShare" class="primary grow" data-i18n="share.copy">🔗 Copier le lien</button>
+          <button id="btnShareOne" data-i18n="share.one" data-i18n-title="share.oneTitle">1 corde</button>
         </div>
-        <div class="msg" id="shareMsg" style="margin-top:4px">Le lien contient tout : aucune app ni compte pour le destinataire.</div>
+        <div class="msg" id="shareMsg" style="margin-top:4px" data-i18n="share.note"></div>
 
         <details id="syncDetails" style="margin-top:6px">
-          <summary id="syncSummary">Synchro entre mes appareils</summary>
+          <summary id="syncSummary" data-i18n="sync.title">Synchro entre mes appareils</summary>
           <div id="syncOff">
-            <div class="sub">Une clé secrète remplace le compte. Active-la ici, puis scanne le QR avec l'autre appareil.</div>
+            <div class="sub" data-i18n="sync.explain"></div>
             <div class="row" style="margin-top:6px">
-              <button id="btnSyncOn" class="primary grow">Activer la synchro</button>
+              <button id="btnSyncOn" class="primary grow" data-i18n="sync.enable">Activer la synchro</button>
             </div>
           </div>
           <div id="syncOn" style="display:none">
-            <div class="row"><button id="btnSyncNow" class="primary grow">↻ Synchroniser</button>
-              <button id="btnSyncOff" title="Oublier la clé sur cet appareil">Oublier</button></div>
+            <div class="row"><button id="btnSyncNow" class="primary grow" data-i18n="sync.now">↻ Synchroniser</button>
+              <button id="btnSyncOff" data-i18n="sync.forget" data-i18n-title="sync.forgetTitle">Oublier</button></div>
             <div class="msg" id="syncMsg" style="margin-top:4px"></div>
             <div id="qrBox"></div>
-            <div class="sub" style="text-align:center">Scanne ce code avec l'autre appareil</div>
-            <details style="margin-top:6px"><summary>Clé en clair (secours)</summary>
+            <div class="sub" style="text-align:center" data-i18n="sync.scan"></div>
+            <details style="margin-top:6px"><summary data-i18n="sync.keyFallback">Clé en clair</summary>
               <div class="keytext" id="syncKeyText"></div>
-              <div class="sub" style="margin-top:4px">Qui possède cette clé possède le carnet. Ne la publie pas.</div>
+              <div class="sub" style="margin-top:4px" data-i18n="sync.keyWarn"></div>
             </details>
           </div>
         </details>
 
         <details style="margin-top:6px">
-          <summary>Sauvegarde fichier</summary>
+          <summary data-i18n="io.title">Sauvegarde fichier</summary>
           <div class="row" style="margin-top:4px">
-            <button id="btnExport" class="grow">⭳ Exporter</button>
-            <button id="btnImport" class="grow">⭱ Importer</button>
+            <button id="btnExport" class="grow" data-i18n="io.export">⭳ Exporter</button>
+            <button id="btnImport" class="grow" data-i18n="io.import">⭱ Importer</button>
             <input id="fileImport" type="file" accept="application/json,.json" style="display:none">
           </div>
           <div class="msg" id="ioMsg" style="margin-top:4px"></div>
@@ -205,24 +227,16 @@
       </section>
 
       <details>
-        <summary>Aide</summary>
-        <p class="sub"><b>Une corde = un spot.</b> Elle porte son ancrage, sa longueur <i>et son vent</i> :
-        deux cordes affichées ensemble peuvent avoir des conditions différentes. Toucher une corde
-        dans la liste ou sur la carte la sélectionne et y recentre la vue.</p>
-        <p class="sub"><b>Fenêtre de vol</b> : le secteur plein sous le vent de l'ancrage, là où l'aile
-        reste en pression. Le cercle pointillé est la portée totale de la corde.</p>
-        <p class="sub"><b>Plané</b> : avec le relief activé, la zone atteignable s'arrête là où la
-        pente du terrain rattrape la trajectoire — une crête coupe la portée dans sa direction.
-        Le profil en bas montre le sol sous la trajectoire.</p>
-        <p class="sub"><b>Poignées sur la carte</b> : <span style="color:var(--signal)">cyan</span> = longueur,
-        <span style="color:var(--wind)">orange</span> = pilote (position dans la fenêtre) et direction du vent.</p>
-        <p class="sub">Ne remplace pas le jugement du pilote. Relief ~15 m, vent uniforme supposé,
-        finesses estimées.</p>
+        <summary data-i18n="help.title">Aide</summary>
+        <p class="sub" data-i18n-html="help.p1"></p>
+        <p class="sub" data-i18n-html="help.p2"></p>
+        <p class="sub" data-i18n-html="help.p3"></p>
+        <p class="sub" data-i18n-html="help.p4"></p>
+        <p class="sub" data-i18n-html="help.p5"></p>
       </details>
 
       <div class="msg" style="padding:10px 0 4px">
-        AirsurfX · satellite Esri · relief Terrarium · vent Open-Meteo ·
-        <a href="https://github.com/XavierKain/airsurfx">source</a>
+        <span data-i18n="credits"></span><a href="https://github.com/XavierKain/airsurfx" data-i18n="credits.source">source</a>
       </div>
     </div>
   </div>

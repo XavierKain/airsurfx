@@ -11,6 +11,7 @@
 
 import { norm360 } from './geo.js';
 import { WINGS, cautious } from './wings.js';
+import { t } from './i18n.js';
 
 export const LS_KEY = 'airsurfx-v2';
 export const SCHEMA = 2;
@@ -31,6 +32,7 @@ export function makeRope(lat, lng, model) {
     wind: model ? { ...model.wind, src: 'manual', at: null } : defaultWind(),
     h: model?.h ?? 0,                     // hauteur du pilote sur la corde (m)
     pos: 0,                               // position dans la fenêtre (−45..45 °)
+    hidden: false,                        // masquée sur la carte, mais conservée
     sector: model?.sector ?? SECTOR,
     updatedAt: now, createdAt: now,
   };
@@ -79,6 +81,7 @@ export function normRope(r) {
     h: Math.max(0, Math.round(num(r.h, 0))),
     pos: Math.max(-90, Math.min(90, Math.round(num(r.pos, 0)))),
     sector: Math.min(90, Math.max(10, Math.round(num(r.sector, SECTOR)))),
+    hidden: !!r.hidden,
     updatedAt: num(r.updatedAt, Date.now()),
     createdAt: num(r.createdAt, num(r.updatedAt, Date.now())),
   };
@@ -130,7 +133,8 @@ const pt = p => (p && Number.isFinite(+p.lat) && Number.isFinite(+p.lng))
 export const ropeById = id => state.ropes.find(r => r.id === id) || null;
 export const selRope = () => ropeById(state.sel);
 export const glideRope = () => (state.glide.ropeId ? ropeById(state.glide.ropeId) : null);
-export const ropeName = (r, i) => r.name || 'Corde ' + ((i ?? state.ropes.indexOf(r)) + 1);
+export const ropeName = (r, i) =>
+  r.name || t('ropes.default', { n: (i ?? state.ropes.indexOf(r)) + 1 });
 
 /** Contexte de vent — quel vent le cadran règle-t-il à cet instant ?
     Quand le plané est actif c'est lui qui commande, puisque c'est de ce vol
@@ -184,6 +188,26 @@ export function removeRope(id) {
   state.deleted.push({ id, at: Date.now() });
   if (state.sel === id) state.sel = state.ropes[Math.min(i, state.ropes.length - 1)]?.id || null;
   if (state.glide.ropeId === id) state.glide.ropeId = null;
+}
+
+/* ---------- itinéraire du plané ----------
+   Le modèle garde `to` + `wp` (format de lien inchangé), mais l'interface
+   raisonne sur une seule liste ordonnée : le DERNIER point est l'arrivée, les
+   précédents sont des étapes. C'est ainsi qu'on lit un trajet. */
+export const routePoints = () => [state.glide.to, ...state.glide.wp].filter(Boolean);
+export function setRoutePoints(pts) {
+  state.glide.to = pts[0] || null;
+  state.glide.wp = pts.slice(1);
+}
+export function addRoutePoint(p) {
+  const pts = routePoints();
+  pts.push(p);
+  setRoutePoints(pts.slice(0, 13));
+}
+export function removeRoutePoint(i) {
+  const pts = routePoints();
+  pts.splice(i, 1);
+  setRoutePoints(pts);
 }
 
 /** applique la voile choisie aux paramètres de plané */
