@@ -21,8 +21,31 @@ rsync -a \
   --exclude 'README.md' --exclude 'package*.json' --exclude '.DS_Store' \
   "$SRC_DIR/" "$STAGE/"
 
+# --- regroupement du JavaScript ---
+# L'hébergement mutualisé répond 429 quand le navigateur réclame les seize
+# modules ES d'un coup. On ne déploie donc qu'un fichier. Le développement,
+# lui, reste en modules : c'est l'artefact qui change, pas le code.
+[ -x "$SRC_DIR/node_modules/.bin/esbuild" ] \
+  || { echo "ERREUR : esbuild absent — lancer 'npm install' d'abord"; exit 1; }
+npx --no-install esbuild "$SRC_DIR/js/main.js" \
+  --bundle --format=esm --minify --target=es2020 \
+  --outfile="$STAGE/js/app.js" --log-level=warning
+[ -s "$STAGE/js/app.js" ] || { echo "ERREUR : bundle vide ou absent"; exit 1; }
+
+find "$STAGE/js" -name '*.js' ! -name 'app.js' -delete
+sed -i 's|src="js/main.js"|src="js/app.js"|' "$STAGE/index.html"
+grep -q 'src="js/app.js"' "$STAGE/index.html" || { echo "ERREUR : index.html non réécrit"; exit 1; }
+
+sed -i "s|^const APP_SCRIPTS = .*|const APP_SCRIPTS = ['./js/app.js'];|" "$STAGE/sw.js"
+sed -i "/^  '\.\/js\//d" "$STAGE/sw.js"
+grep -q "APP_SCRIPTS = \['./js/app.js'\];" "$STAGE/sw.js" \
+  || { echo "ERREUR : liste du service worker non réécrite"; exit 1; }
+grep -q "js/main.js" "$STAGE/sw.js" && { echo "ERREUR : modules encore référencés"; exit 1; }
+
 sed -i "s/__BUILD__/$BUILD/" "$STAGE/sw.js"
 grep -q "$BUILD" "$STAGE/sw.js" || { echo "ERREUR : service worker non estampillé"; exit 1; }
+
+echo "Bundle : $(du -h "$STAGE/js/app.js" | cut -f1), $(find "$STAGE" -type f | wc -l) fichiers à déployer"
 
 echo "[$(date '+%F %T')] Déploiement de la version $BUILD…"
 ssh -i "$SSH_KEY" "$REMOTE_USER@$REMOTE_HOST" "mkdir -p $REMOTE_DIR"

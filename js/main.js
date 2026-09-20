@@ -5,7 +5,7 @@
 import { state, loadLocal, save, snapshot, decodeShare, applyWing, setSuspended,
          mergeDocs, applyMerged, selRope, newId } from './store.js';
 import * as sync from './sync.js';
-import { map, fitAll, flyToRope } from './map.js';
+import { map, fitAll, flyToRope, arm } from './map.js';
 import { refresh, renderSync, runSync, collapse, setHint } from './ui.js';
 import { bus } from './bus.js';
 
@@ -125,10 +125,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 /* ---------- confort ---------- */
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  import('./map.js').then(({ arm }) => {
-    arm.addRope = false; arm.target = false;
-    document.querySelectorAll('.armed').forEach(b => b.classList.remove('armed'));
-    setHint(null);
-  });
+  arm.addRope = false; arm.target = false;
+  document.querySelectorAll('.armed').forEach(b => b.classList.remove('armed'));
+  setHint(null);
 });
 $('gripRead').addEventListener('dblclick', () => flyToRope(selRope()));

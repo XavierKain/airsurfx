@@ -130,13 +130,21 @@ son propre lien et le traitait comme un lien reçu.
 ## Développement
 
 ```bash
+npm install          # esbuild (regroupement au déploiement) + référence QR des tests
 bash dev.sh          # http://localhost:8080 (PHP si présent → synchro locale)
 npm test             # modèle de plané, état/fusion/partage, encodeur QR
-bash deploy.sh       # rsync vers o2switch, estampille le service worker
+bash deploy.sh       # regroupe, estampille le service worker, rsync vers o2switch
 ```
 
 Les modules ES et le service worker exigent `http(s)` : ouvrir `index.html`
 directement ne suffit plus.
+
+**Le déploiement regroupe le JavaScript en un seul fichier.** Servis tels quels,
+les seize modules ES font réclamer dix-huit fichiers d'un coup au navigateur, et
+l'hébergement mutualisé répond `429 Too Many Requests` — la page reste blanche.
+Le site déployé ne demande donc que quatre fichiers. Le développement, lui, reste
+en modules : c'est l'artefact qui change, pas le code. Pour la même raison, le
+service worker met ses ressources en cache une par une et non en parallèle.
 
 ### Organisation
 
