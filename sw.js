@@ -15,8 +15,8 @@ const TILES = 'airsurfx-tiles';
 const TILE_MAX = 700;
 
 // En développement, les modules ES sont servis tels quels. Au déploiement,
-// deploy.sh remplace cette ligne par le bundle unique : l'hébergement mutualisé
-// répond 429 quand le navigateur réclame seize fichiers d'un coup.
+// deploy.sh remplace cette ligne par le bundle unique (quatre requêtes au lieu
+// de dix-huit au premier chargement).
 // Sur UNE ligne : deploy.sh la remplace entière par un sed. Répartie sur
 // plusieurs lignes, la substitution n'en prenait que la première et laissait
 // derrière elle un reste de tableau — worker illisible, aucune mise en cache.
@@ -43,8 +43,8 @@ const isLive = url =>
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     // On laisse d'abord la page finir de se charger : précharger pendant qu'elle
-    // télécharge encore recrée la rafale qu'on cherche à éviter. Puis un fichier
-    // à la fois. Une ressource absente ne doit pas faire échouer l'installation.
+    // télécharge encore lui dispute la bande passante. Puis un fichier à la fois.
+    // Une ressource absente ne doit pas faire échouer l'installation.
     await new Promise(r => setTimeout(r, 1500));
     const c = await caches.open(SHELL);
     for (const f of SHELL_FILES) {

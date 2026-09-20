@@ -22,8 +22,7 @@ rsync -a \
   "$SRC_DIR/" "$STAGE/"
 
 # --- regroupement du JavaScript ---
-# L'hébergement mutualisé répond 429 quand le navigateur réclame les seize
-# modules ES d'un coup. On ne déploie donc qu'un fichier. Le développement,
+# Quatre requêtes au premier chargement au lieu de dix-huit. Le développement,
 # lui, reste en modules : c'est l'artefact qui change, pas le code.
 [ -x "$SRC_DIR/node_modules/.bin/esbuild" ] \
   || { echo "ERREUR : esbuild absent — lancer 'npm install' d'abord"; exit 1; }
