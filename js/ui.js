@@ -16,7 +16,11 @@ import * as dem from './dem.js';
 import { bus } from './bus.js';
 
 const $ = id => document.getElementById(id);
+// `display = ''` retire le style en ligne et laisse la feuille de style décider :
+// c'est ce qu'on veut pour les éléments masqués par un style en ligne. Pour ceux
+// que le CSS masque par défaut (#searchRes), il faut imposer une valeur.
 const show = (el, on) => { el.style.display = on ? '' : 'none'; };
+const showBlock = (el, on) => { el.style.display = on ? 'block' : 'none'; };
 
 /* ---------- cadran de vent ---------- */
 
@@ -609,7 +613,7 @@ let searchTimer = null;
 searchBox.addEventListener('input', () => {
   clearTimeout(searchTimer);
   const q = searchBox.value.trim();
-  if (q.length < 3) { show(searchRes, false); return; }
+  if (q.length < 3) { showBlock(searchRes, false); return; }
   searchTimer = setTimeout(async () => {
     try {
       const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q='
@@ -620,19 +624,19 @@ searchBox.addEventListener('input', () => {
         const d = document.createElement('div');
         d.textContent = it.display_name;
         d.addEventListener('click', () => {
-          show(searchRes, false);
+          showBlock(searchRes, false);
           searchBox.value = it.display_name.split(',')[0];
           map.setView([+it.lat, +it.lon], 15);
           searchBox.blur();
         });
         searchRes.appendChild(d);
       });
-      show(searchRes, items.length > 0);
-    } catch { show(searchRes, false); }
+      showBlock(searchRes, items.length > 0);
+    } catch { showBlock(searchRes, false); }
   }, 350);
 });
 document.addEventListener('click', e => {
-  if (!searchRes.contains(e.target) && e.target !== searchBox) show(searchRes, false);
+  if (!searchRes.contains(e.target) && e.target !== searchBox) showBlock(searchRes, false);
 });
 $('btnGeo').addEventListener('click', () => {
   if (!navigator.geolocation) return;
