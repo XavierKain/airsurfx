@@ -5,7 +5,10 @@ chacune *leur* vent, et un plané optionnel qui s'arrête là où le terrain mon
 
 **Live : [airsurfx.xavier-kain.fr](https://airsurfx.xavier-kain.fr)**
 
-Successeur d'AirSpotX. Trois changements de fond :
+Successeur d'AirSpotX. L'historique du premier prototype AirsurfX reste
+disponible sur la branche [`v1-prototype`](https://github.com/XavierKain/airsurfx/tree/v1-prototype).
+
+Trois changements de fond :
 
 | | AirSpotX | AirsurfX |
 |---|---|---|
