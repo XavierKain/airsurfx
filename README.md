@@ -139,12 +139,22 @@ bash deploy.sh       # regroupe, estampille le service worker, rsync vers o2swit
 Les modules ES et le service worker exigent `http(s)` : ouvrir `index.html`
 directement ne suffit plus.
 
-**Le déploiement regroupe le JavaScript en un seul fichier.** Servis tels quels,
-les seize modules ES font réclamer dix-huit fichiers d'un coup au navigateur, et
-l'hébergement mutualisé répond `429 Too Many Requests` — la page reste blanche.
-Le site déployé ne demande donc que quatre fichiers. Le développement, lui, reste
-en modules : c'est l'artefact qui change, pas le code. Pour la même raison, le
-service worker met ses ressources en cache une par une et non en parallèle.
+**Le déploiement regroupe le JavaScript en un seul fichier** (esbuild) : le site
+déployé demande quatre fichiers au lieu de dix-huit. Le développement, lui, reste
+en modules — c'est l'artefact qui change, pas le code. Le service worker
+précharge de même une ressource à la fois, et seulement après le chargement de
+la page.
+
+> **Tester la production avec un navigateur piloté : mettre un vrai `User-Agent`.**
+> o2switch renvoie `429 Too Many Requests` dès que l'agent contient
+> `HeadlessChrome` — sur tous les fichiers sauf le document racine, ce qui donne
+> une page blanche très convaincante. Ce n'est **pas** une limite de débit :
+> `curl` et un navigateur normal obtiennent 200 au même instant, et le même
+> fichier passe de 429 à 200 selon le seul `User-Agent`. C'est le filtre
+> anti-robots de l'hébergeur. Le regroupement ci-dessus a d'abord été fait en
+> croyant à une rafale de requêtes ; le diagnostic était faux, le gain reste
+> réel. Dans les tests Playwright de ce dépôt, passer `userAgent` ou un profil
+> `devices[...]` suffit.
 
 ### Organisation
 
