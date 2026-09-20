@@ -1,0 +1,25 @@
+AddDefaultCharset utf-8
+AddType application/manifest+json .webmanifest
+AddType image/svg+xml .svg
+
+<IfModule mod_headers.c>
+  # La coque est servie « réseau d'abord » par le service worker : on ne veut pas
+  # qu'un intermédiaire serve une version périmée du HTML ou du worker lui-même.
+  <FilesMatch "\.(html|webmanifest)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  <FilesMatch "^sw\.js$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  <FilesMatch "\.(js|css)$">
+    Header set Cache-Control "public, max-age=600, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "\.(png|svg)$">
+    Header set Cache-Control "public, max-age=604800"
+  </FilesMatch>
+  Header set X-Content-Type-Options "nosniff"
+  Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# La synchro range ses fichiers hors de la racine web ; ceinture et bretelles.
+RedirectMatch 404 (?i)/\.airsurfx-data(/|$)
