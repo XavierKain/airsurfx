@@ -17,14 +17,18 @@ const TILE_MAX = 700;
 // En développement, les modules ES sont servis tels quels. Au déploiement,
 // deploy.sh remplace cette ligne par le bundle unique : l'hébergement mutualisé
 // répond 429 quand le navigateur réclame seize fichiers d'un coup.
-const APP_SCRIPTS = ['./js/main.js', './js/ui.js', './js/map.js', './js/store.js',
-  './js/sync.js', './js/glide.js', './js/dem.js', './js/geo.js', './js/geomrope.js',
-  './js/wind.js', './js/wings.js', './js/qr.js', './js/bus.js'];
+// Sur UNE ligne : deploy.sh la remplace entière par un sed. Répartie sur
+// plusieurs lignes, la substitution n'en prenait que la première et laissait
+// derrière elle un reste de tableau — worker illisible, aucune mise en cache.
+const APP_SCRIPTS = ['./js/main.js','./js/ui.js','./js/map.js','./js/store.js','./js/sync.js','./js/glide.js','./js/dem.js','./js/geo.js','./js/geomrope.js','./js/wind.js','./js/wings.js','./js/qr.js','./js/bus.js'];
 
+// Volontairement court. Le gestionnaire `fetch` met déjà en cache ce qui passe
+// pendant la navigation ; ce préchargement ne sert qu'à garantir la disponibilité
+// si l'utilisateur coupe le réseau juste après la première visite. Chaque entrée
+// en trop est une requête de plus vers un hébergeur qui limite les rafales.
 const SHELL_FILES = [
-  './', './index.html', './css/app.css', './manifest.webmanifest',
+  './index.html', './css/app.css', './manifest.webmanifest',
   ...APP_SCRIPTS,
-  './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
 ];
@@ -38,10 +42,15 @@ const isLive = url =>
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
+    // On laisse d'abord la page finir de se charger : précharger pendant qu'elle
+    // télécharge encore recrée la rafale qu'on cherche à éviter. Puis un fichier
+    // à la fois. Une ressource absente ne doit pas faire échouer l'installation.
+    await new Promise(r => setTimeout(r, 1500));
     const c = await caches.open(SHELL);
-    // Un par un, pas en parallèle : la rafale est précisément ce que l'hébergeur
-    // sanctionne. Une ressource absente ne doit pas faire échouer l'installation.
-    for (const f of SHELL_FILES) { try { await c.add(f); } catch { /* ignoré */ } }
+    for (const f of SHELL_FILES) {
+      try { await c.add(f); } catch { /* ignoré */ }
+      await new Promise(r => setTimeout(r, 120));
+    }
     self.skipWaiting();
   })());
 });

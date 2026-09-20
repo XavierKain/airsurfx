@@ -37,13 +37,18 @@ sed -i 's|src="js/main.js"|src="js/app.js"|' "$STAGE/index.html"
 grep -q 'src="js/app.js"' "$STAGE/index.html" || { echo "ERREUR : index.html non réécrit"; exit 1; }
 
 sed -i "s|^const APP_SCRIPTS = .*|const APP_SCRIPTS = ['./js/app.js'];|" "$STAGE/sw.js"
-sed -i "/^  '\.\/js\//d" "$STAGE/sw.js"
 grep -q "APP_SCRIPTS = \['./js/app.js'\];" "$STAGE/sw.js" \
   || { echo "ERREUR : liste du service worker non réécrite"; exit 1; }
 grep -q "js/main.js" "$STAGE/sw.js" && { echo "ERREUR : modules encore référencés"; exit 1; }
 
 sed -i "s/__BUILD__/$BUILD/" "$STAGE/sw.js"
 grep -q "$BUILD" "$STAGE/sw.js" || { echo "ERREUR : service worker non estampillé"; exit 1; }
+
+# Réécrire du code au sed se paie : une substitution incomplète a déjà produit un
+# worker au JavaScript invalide — donc aucune mise en cache, aucun hors-ligne — et
+# le navigateur ne le signale que dans sa console. On vérifie avant d'envoyer.
+node --check "$STAGE/sw.js"     || { echo "ERREUR : service worker invalide après réécriture"; exit 1; }
+node --check "$STAGE/js/app.js" || { echo "ERREUR : bundle invalide"; exit 1; }
 
 echo "Bundle : $(du -h "$STAGE/js/app.js" | cut -f1), $(find "$STAGE" -type f | wc -l) fichiers à déployer"
 
