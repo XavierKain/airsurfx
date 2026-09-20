@@ -14,11 +14,16 @@ const SHELL = `airsurfx-shell-${BUILD}`;
 const TILES = 'airsurfx-tiles';
 const TILE_MAX = 700;
 
+// En développement, les modules ES sont servis tels quels. Au déploiement,
+// deploy.sh remplace cette ligne par le bundle unique : l'hébergement mutualisé
+// répond 429 quand le navigateur réclame seize fichiers d'un coup.
+const APP_SCRIPTS = ['./js/main.js', './js/ui.js', './js/map.js', './js/store.js',
+  './js/sync.js', './js/glide.js', './js/dem.js', './js/geo.js', './js/geomrope.js',
+  './js/wind.js', './js/wings.js', './js/qr.js', './js/bus.js'];
+
 const SHELL_FILES = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
-  './js/main.js', './js/ui.js', './js/map.js', './js/store.js', './js/sync.js',
-  './js/glide.js', './js/dem.js', './js/geo.js', './js/geomrope.js',
-  './js/wind.js', './js/wings.js', './js/qr.js', './js/bus.js',
+  ...APP_SCRIPTS,
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
@@ -34,8 +39,9 @@ const isLive = url =>
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(SHELL);
-    // une ressource tierce absente ne doit pas faire échouer toute l'installation
-    await Promise.all(SHELL_FILES.map(f => c.add(f).catch(() => {})));
+    // Un par un, pas en parallèle : la rafale est précisément ce que l'hébergeur
+    // sanctionne. Une ressource absente ne doit pas faire échouer l'installation.
+    for (const f of SHELL_FILES) { try { await c.add(f); } catch { /* ignoré */ } }
     self.skipWaiting();
   })());
 });
