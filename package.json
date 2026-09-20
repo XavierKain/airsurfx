@@ -1,0 +1,15 @@
+{
+  "name": "airsurfx",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fenêtre de vol au bout de la corde, un vent par spot, plané avec relief.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "dev": "bash dev.sh",
+    "deploy": "bash deploy.sh"
+  },
+  "devDependencies": {
+    "qrcode-generator": "^2.0.4"
+  }
+}
