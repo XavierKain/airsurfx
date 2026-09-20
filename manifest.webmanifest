@@ -1,0 +1,19 @@
+{
+  "name": "AirsurfX — fenêtre de vol & plané",
+  "short_name": "AirsurfX",
+  "description": "Fenêtre de vol au bout de la corde, un vent par spot, et un plané qui tient compte du relief.",
+  "lang": "fr",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c1311",
+  "theme_color": "#0c1311",
+  "categories": ["sports", "navigation", "utilities"],
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
