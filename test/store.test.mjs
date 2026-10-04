@@ -157,3 +157,18 @@ test('applyMerged garde une sélection valide', () => {
   applyMerged({ ropes: [normRope({ id: 'z', lat: 1, lng: 2 })], deleted: [] });
   assert.equal(state.sel, 'z');
 });
+
+test('applyMerged garde les objets corde existants (la carte y tient des références)', () => {
+  reset();
+  const a = addRope(36, -5.6), b = addRope(36.1, -5.7);
+  const remoteB = { ...normRope(b), len: 777, updatedAt: b.updatedAt + 1000 };
+  const fresh = normRope({ id: 'neuve', lat: 1, lng: 2 });
+  applyMerged(mergeDocs({ ropes: state.ropes, deleted: [] }, { ropes: [remoteB, fresh], deleted: [] }));
+  assert.equal(state.ropes.find(r => r.id === a.id), a, 'corde inchangée : même objet');
+  assert.equal(state.ropes.find(r => r.id === b.id), b, 'corde modifiée à distance : même objet');
+  assert.equal(b.len, 777, '… mise à jour en place');
+  assert.ok(state.ropes.some(r => r.id === 'neuve'));
+  // ce que fait la carte pendant un glissement : modifier l'objet qu'elle tient
+  a.lat = 40;
+  assert.equal(state.ropes.find(r => r.id === a.id).lat, 40);
+});

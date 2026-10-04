@@ -15,6 +15,7 @@ import { map, drawRopes, drawHandles, applySelectionStyles, scheduleGlide, flyTo
          arm, disarm, SEG } from './map.js';
 import * as dem from './dem.js';
 import { bus } from './bus.js';
+import * as locate from './locate.js';
 import { t, lang, setLang, applyStatic, LANGS } from './i18n.js';
 
 const $ = id => document.getElementById(id);
@@ -760,19 +761,38 @@ searchBox.addEventListener('input', () => {
 document.addEventListener('click', e => {
   if (!searchRes.contains(e.target) && e.target !== searchBox) showBlock(searchRes, false);
 });
-$('btnGeo').addEventListener('click', () => {
-  if (!navigator.geolocation) return;
-  navigator.geolocation.getCurrentPosition(
-    p => map.setView([p.coords.latitude, p.coords.longitude], 16),
-    () => flash($('shareMsg'), t('geo.unavailable'), 'msg err'),
-    { enableHighAccuracy: true, timeout: 8000 });
+/* Position GPS : un bouton qui s'allume et s'éteint. Le message passe par la
+   bulle d'aide de la carte — sur mobile le panneau est souvent replié et un
+   message qui y serait affiché ne se verrait pas. */
+const btnGeo = $('btnGeo');
+let geoToast = null;
+function geoHint(key) {
+  const txt = t(key);
+  setHint(txt); geoToast = txt;
+  setTimeout(() => { if (geoToast === txt && $('hint').textContent === txt) { setHint(null); geoToast = null; } }, 5000);
+}
+function renderGeo() {
+  const on = locate.isOn();
+  btnGeo.classList.toggle('on', on);
+  btnGeo.classList.toggle('wait', on && !locate.hasFix());
+  btnGeo.setAttribute('aria-pressed', on ? 'true' : 'false');
+  const label = t(on ? 'geo.titleOn' : 'geo.title');
+  btnGeo.title = label; btnGeo.setAttribute('aria-label', label);
+}
+const geoState = () => renderGeo();
+btnGeo.addEventListener('click', () => {
+  if (locate.isOn()) { locate.stop(geoState); return; }
+  locate.start(geoState, code => {
+    renderGeo();
+    geoHint(code === 'denied' ? 'geo.denied' : 'geo.unavailable');
+  }, () => renderGeo());
 });
 
 /* ---------- rafraîchissement global ---------- */
 
 export function refresh() {
   applyStatic();
-  renderLang();
+  renderLang(); renderGeo();
   renderRopeList(); renderRope(); renderWind(); renderGlideControls(); renderSync(); renderGrip();
   syncArmed();
   drawRopes(); drawHandles(); scheduleGlide(0);

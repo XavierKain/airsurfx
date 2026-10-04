@@ -187,6 +187,16 @@ décrochait aussi le glissement d'une corde non sélectionnée. D'où, dans
 structure) et `updateRopeShapes()` / `applySelectionStyles()` (mise à jour en
 place), et le report du changement d'icône au `dragend`.
 
+Deux règles en découlent, chacune apprise sur un bug signalé :
+
+- **une reconstruction qui tombe pendant un glissement est différée** au
+  relâchement (`dragOn` / `dragOff`) — une synchro qui rapporte une
+  modification de l'autre appareil arrive à n'importe quel moment ;
+- **la fusion de synchro garde les objets corde existants** (`applyMerged`
+  met à jour en place). Elle les remplaçait par des copies : les gestionnaires
+  de la carte modifiaient alors une corde orpheline — le cercle suivait
+  l'ancrage, les poignées non, et le déplacement n'était jamais enregistré.
+
 ### Organisation
 
 ```
@@ -197,6 +207,7 @@ js/store.js      état, persistance, lien de partage, fusion
 js/i18n.js       français / anglais
 js/sync.js       client de synchro            js/qr.js       encodeur QR
 js/map.js        carte, cordes, poignées, zone de plané
+js/locate.js     position GPS en temps réel (bouton cible, en haut à droite)
 js/ui.js         panneau et lectures          js/main.js      démarrage
 api/api.php      synchro (fichiers JSON hors racine web)
 ```
