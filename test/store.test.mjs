@@ -172,3 +172,31 @@ test('applyMerged garde les objets corde existants (la carte y tient des référ
   a.lat = 40;
   assert.equal(state.ropes.find(r => r.id === a.id).lat, 40);
 });
+
+test('fusion : une corde reçue par lien de partage ne double pas celle qu\'on a déjà', () => {
+  reset();
+  const mine = addRope(36.065612, -5.673344);
+  const T = Date.now() - 3600e3;
+  mine.name = 'Plage'; mine.createdAt = T; mine.updatedAt = T;
+  // ce que produit un lien de partage : coordonnées à 5 décimales, nouvel identifiant
+  const copy = normRope({ ...mine, id: 'copie', lat: 36.06561, lng: -5.67334,
+                          createdAt: T + 60e3, updatedAt: T + 60e3 });
+  state.sel = 'copie';
+  const m = mergeDocs({ ropes: state.ropes, deleted: [] }, { ropes: [copy], deleted: [] });
+  applyMerged(m);
+  assert.equal(state.ropes.length, 1);
+  assert.equal(state.ropes[0].id, mine.id, 'la plus ancienne est gardée');
+  assert.equal(state.sel, mine.id, 'la sélection suit la corde gardée');
+  assert.ok(state.deleted.some(d => d.id === 'copie'), 'la copie est enterrée, pour les autres appareils');
+  // l'autre appareil, qui avait la copie, la perd à son tour à la synchro suivante
+  const other = mergeDocs({ ropes: [copy], deleted: [] }, { ropes: state.ropes, deleted: state.deleted });
+  assert.deepEqual(other.ropes.map(r => r.id), [mine.id]);
+});
+
+test('fusion : deux cordes proches mais différentes restent deux', () => {
+  reset();
+  const a = addRope(36.0656, -5.6733), b = addRope(36.0656, -5.6733);
+  b.len = a.len + 50;
+  applyMerged(mergeDocs({ ropes: state.ropes, deleted: [] }, {}));
+  assert.equal(state.ropes.length, 2);
+});

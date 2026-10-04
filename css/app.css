@@ -318,6 +318,11 @@ body.with-profile .leaflet-bottom { bottom: calc(var(--grip-h) + var(--prof-h) +
 /* ---------- appairage ---------- */
 #qrBox { background: #fff; padding: 8px; border-radius: 10px; width: max-content; margin: 8px auto; }
 #qrBox svg { display: block; }
+.paircode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 30px; font-weight: 700;
+  letter-spacing: 4px; text-align: center; color: var(--signal); margin: 8px 0 2px; user-select: all;
+}
+#joinInput { min-width: 0; font-size: 16px; /* < 16 px : Safari zoome au focus */ text-transform: uppercase; letter-spacing: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .keytext {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
   word-break: break-all; background: #0e1a16; border: 1px solid var(--line);
