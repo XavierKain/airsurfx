@@ -328,9 +328,19 @@ export function mergeDocs(a, b) {
   };
 }
 
-/** remplace le carnet local par le résultat d'une fusion */
+/** Remplace le carnet local par le résultat d'une fusion, EN GARDANT les objets
+    corde existants : la carte tient des références à ces objets dans ses
+    gestionnaires de glissement. En substituer des copies laissait la carte
+    modifier une corde orpheline — l'ancrage bougeait mais pas ses poignées, et
+    le déplacement n'était jamais enregistré. */
 export function applyMerged(m) {
-  state.ropes = m.ropes;
+  const mine = new Map(state.ropes.map(r => [r.id, r]));
+  state.ropes = m.ropes.map(n => {
+    const cur = mine.get(n.id);
+    if (!cur || cur === n) return n;
+    for (const k of Object.keys(cur)) if (!(k in n)) delete cur[k];
+    return Object.assign(cur, n);
+  });
   state.deleted = m.deleted;
   if (!state.ropes.some(r => r.id === state.sel)) state.sel = state.ropes[0]?.id || null;
   if (state.glide.ropeId && !state.ropes.some(r => r.id === state.glide.ropeId))

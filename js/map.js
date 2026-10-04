@@ -105,8 +105,22 @@ function ropeStyle(sel) {
 }
 const labelKey = (r, i, sel) => `${r.name}|${i}|${r.len}|${r.wind.dir}|${r.wind.kt}|${sel ? 1 : 0}`;
 
+/* Glissement en cours (ancrage ou poignée). Une reconstruction qui tombe pendant
+   ce temps — typiquement une synchro qui rapporte une modification de l'autre
+   appareil — détruirait le marqueur tenu sous le doigt : on la diffère au
+   relâchement. */
+let dragging = 0, rebuildPending = false;
+const dragOn = () => { dragging++; };
+function dragOff() {
+  dragging = Math.max(0, dragging - 1);
+  if (dragging || !rebuildPending) return;
+  rebuildPending = false;
+  drawRopes(); drawHandles();
+}
+
 /** reconstruction complète — changement de structure (ajout, retrait, masquage) */
 export function drawRopes() {
+  if (dragging) { rebuildPending = true; return; }
   ropesLayer.clearLayers();
   for (const it of ropeItems.values()) map.removeLayer(it.marker);
   ropeItems = new Map();
@@ -134,11 +148,13 @@ export function drawRopes() {
     // que restyler ce qui existe déjà, sinon le marqueur saisi disparaît.
     marker.on('dragstart', () => {
       dragId = r.id;
-      if (r.id === state.sel) return;
-      selectRope(r.id);
-      applySelectionStyles();
-      drawHandles();
-      bus.emit('refresh-light');
+      if (r.id !== state.sel) {
+        selectRope(r.id);
+        applySelectionStyles();
+        drawHandles();
+        bus.emit('refresh-light');
+      }
+      dragOn();                // après drawHandles, qui doit encore s'exécuter
     });
     marker.on('drag', e => {
       const p = e.target.getLatLng();
@@ -153,6 +169,7 @@ export function drawRopes() {
       dragId = null;
       marker.setIcon(anchorIcon(r.id === state.sel));   // icône remise à jour une fois lâchée
       save(); bus.emit('refresh-light'); scheduleGlide(60);
+      dragOff();
     });
 
     ropeItems.set(r.id, { circle, arc, label, wind, marker, key: labelKey(r, i, sel) });
@@ -208,6 +225,7 @@ export function applySelectionStyles() {
 const lengthHandlePos = r => dest(r.lat, r.lng, norm360(r.wind.dir + 180 + 90), r.len);
 
 export function drawHandles() {
+  if (dragging) { rebuildPending = true; return; }
   handleLayer.clearLayers();
   handles = null;
   const r = selRope();
@@ -229,7 +247,8 @@ export function drawHandles() {
     if (r.h > r.len) r.h = r.len;
     touch(r); updateRopeShapes(r); redrawHandlePositions(); bus.emit('rope-live'); scheduleGlide(220);
   });
-  hLen.on('dragend', () => { save(); bus.emit('refresh-light'); });
+  hLen.on('dragstart', dragOn);
+  hLen.on('dragend', () => { save(); bus.emit('refresh-light'); dragOff(); });
 
   // poignée PILOTE : ne change que la position dans la fenêtre
   const hPil = L.marker(pil.ll, { icon: pilotIcon(pil.h), draggable: true,
@@ -239,7 +258,8 @@ export function drawHandles() {
     r.pos = Math.max(-r.sector, Math.min(r.sector, Math.round(offset)));
     touch(r); redrawHandlePositions(); bus.emit('rope-live'); scheduleGlide(220);
   });
-  hPil.on('dragend', () => { save(); bus.emit('refresh-light'); });
+  hPil.on('dragstart', dragOn);
+  hPil.on('dragend', () => { save(); bus.emit('refresh-light'); dragOff(); });
 
   // poignée VENT : oriente le vent DE CETTE CORDE, pas un vent global
   const wPos = dest(r.lat, r.lng, r.wind.dir, r.len * 1.35);
@@ -251,7 +271,8 @@ export function drawHandles() {
     r.wind.src = 'manual'; r.wind.at = null;
     touch(r); updateRopeShapes(r); redrawHandlePositions(); bus.emit('rope-live'); scheduleGlide(220);
   });
-  hWind.on('dragend', () => { save(); bus.emit('refresh-light'); });
+  hWind.on('dragstart', dragOn);
+  hWind.on('dragend', () => { save(); bus.emit('refresh-light'); dragOff(); });
 
   handles = { hLen, hPil, hWind, thread: handleLayer.getLayers()[0] };
 }

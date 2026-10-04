@@ -14,7 +14,8 @@ const DICT = {
     'app.tagline': 'Fenêtre de vol & plané',
     'search.ph': 'Chercher un spot…',
     'search.aria': 'Chercher un spot',
-    'geo.title': 'Ma position',
+    'geo.title': 'Afficher ma position GPS',
+    'geo.titleOn': 'Masquer ma position GPS',
     'panel.open': 'Ouvrir le panneau',
     'panel.close': 'Fermer le panneau',
 
@@ -167,7 +168,8 @@ const DICT = {
     'credits': 'AirsurfX · satellite Esri · relief Terrarium · vent Open-Meteo · ',
     'credits.source': 'source',
     'lang.label': 'Langue',
-    'geo.unavailable': 'Position indisponible',
+    'geo.unavailable': 'Position GPS indisponible pour l\'instant',
+    'geo.denied': 'Localisation refusée : autorise-la pour ce site dans les réglages du navigateur',
 
     'handle.length': 'Longueur de la corde',
     'handle.pilot': 'Position du pilote dans la fenêtre',
@@ -180,7 +182,8 @@ const DICT = {
     'app.tagline': 'Flight window & glide',
     'search.ph': 'Find a spot…',
     'search.aria': 'Find a spot',
-    'geo.title': 'My location',
+    'geo.title': 'Show my GPS position',
+    'geo.titleOn': 'Hide my GPS position',
     'panel.open': 'Open panel',
     'panel.close': 'Close panel',
 
@@ -333,7 +336,8 @@ const DICT = {
     'credits': 'AirsurfX · Esri imagery · Terrarium terrain · Open-Meteo wind · ',
     'credits.source': 'source',
     'lang.label': 'Language',
-    'geo.unavailable': 'Location unavailable',
+    'geo.unavailable': 'GPS position unavailable for now',
+    'geo.denied': 'Location denied: allow it for this site in your browser settings',
 
     'handle.length': 'Line length',
     'handle.pilot': 'Pilot position in the window',
