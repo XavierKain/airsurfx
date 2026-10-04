@@ -110,7 +110,8 @@ consultées restent en cache pour le spot.
 
 **Synchro entre tes appareils — sans compte.** Une clé secrète de 130 bits
 tient lieu d'identité. Elle est générée une fois, et l'autre appareil
-l'obtient en scannant un QR code. Le serveur (`api/api.php`, une centaine de
+l'obtient avec un **code de six caractères** (valable dix minutes, usage
+unique) ou en scannant un QR code. Le serveur (`api/api.php`, une centaine de
 lignes sur l'hébergement mutualisé) range le carnet sous le **SHA-256** de la
 clé : la clé elle-même ne touche jamais le disque, et elle voyage dans le
 fragment de l'URL, donc n'est ni envoyée au serveur ni journalisée.
@@ -120,6 +121,23 @@ corde par corde, la version la plus récente gagne, et une suppression ne
 l'emporte que si elle est postérieure à la dernière modification. Deux
 téléphones peuvent avoir ajouté des cordes chacun de leur côté sans qu'aucune
 ne soit perdue.
+
+**Pourquoi un code plutôt que le seul QR.** Sur iPhone, l'app ajoutée à l'écran
+d'accueil a son propre stockage, séparé de Safari, et un lien ou un QR s'ouvre
+*toujours* dans Safari : la clé arrivait dans Safari, jamais dans l'app. La
+seule voie d'entrée est le clavier. Le serveur échange donc la clé contre un
+code court : le fichier est nommé par le SHA-256 du code, la clé y est chiffrée
+(libsodium) avec une clé dérivée du code, et les essais ratés sont limités à
+20 par quart d'heure et par IP face à 2³⁰ codes possibles. Le champ accepte
+aussi une clé complète ou un lien collé.
+
+**Doublons.** Le lien de partage recrée les cordes avec de nouveaux
+identifiants ; reçu sur un appareil qui les avait déjà, ou adopté deux fois, il
+en faisait des copies que la synchro propageait partout. La fusion réunit
+désormais les cordes identiques au mètre près (`ropeSig`) : la plus ancienne
+est gardée, les autres sont enterrées — choix déterministe, donc le même sur
+chaque appareil. Les doublons déjà présents disparaissent au chargement et à
+la synchro suivante.
 
 > Contrepartie assumée : clé perdue = carnet perdu, et qui a la clé a le
 > carnet. C'est le bon compromis pour un carnet de spots, pas pour des données

@@ -95,6 +95,33 @@ export function syncNow(key = state.sync.key) {
   return running;
 }
 
+/* ---------- appairage par code court ----------
+   Sur iPhone, l'app de l'écran d'accueil a son propre stockage et tout lien
+   s'ouvre dans Safari : la clé ne peut y entrer qu'au clavier. Le serveur
+   échange donc la clé contre un code de six caractères, valable dix minutes,
+   utilisable une fois. */
+
+const post = (op, body) => call(`${API}?op=${op}`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+});
+/** → {code, ttl} */
+export const offerCode = (key = state.sync.key) => post('offer', { key });
+/** → clé */
+export const claimCode = async code => (await post('claim', { code })).key;
+
+/** Ce que l'utilisateur a tapé ou collé : un code, une clé, ou un lien #k=.
+    → {key} | {code} | null */
+export function parsePairInput(text) {
+  const raw = (text || '').trim();
+  const k = keyFromHash(raw);
+  if (k) return { key: k };
+  const c = raw.toUpperCase().replace(/[\s\-·.]/g, '')
+    .replace(/O/g, '0').replace(/[IL]/g, '1');
+  if (validKey(c)) return { key: c };
+  if (/^[0-9A-HJ-NP-TV-Z]{6}$/.test(c)) return { code: c };
+  return null;
+}
+
 /** synchro différée après une modification locale (évite une requête par clic) */
 let timer = null;
 export function syncSoon(delay = 4000) {

@@ -210,13 +210,33 @@
             <div class="row"><button id="btnSyncNow" class="primary grow" data-i18n="sync.now">↻ Synchroniser</button>
               <button id="btnSyncOff" data-i18n="sync.forget" data-i18n-title="sync.forgetTitle">Oublier</button></div>
             <div class="msg" id="syncMsg" style="margin-top:4px"></div>
-            <div id="qrBox"></div>
-            <div class="sub" style="text-align:center" data-i18n="sync.scan"></div>
+            <details id="linkDetails" style="margin-top:6px"><summary data-i18n="sync.link">Relier un autre appareil</summary>
+              <div class="row" style="margin-top:6px">
+                <button id="btnPairCode" class="primary grow" data-i18n="sync.getCode">Obtenir un code</button>
+              </div>
+              <div id="pairBox" style="display:none">
+                <div class="sub" data-i18n="sync.codeHelp"></div>
+                <div id="pairCode" class="paircode"></div>
+                <div class="sub" id="pairExp" style="text-align:center"></div>
+              </div>
+              <div class="msg" id="pairMsg"></div>
+              <div id="qrBox"></div>
+              <div class="sub" style="text-align:center" data-i18n="sync.qrAlt"></div>
+            </details>
             <details style="margin-top:6px"><summary data-i18n="sync.keyFallback">Clé en clair</summary>
               <div class="keytext" id="syncKeyText"></div>
               <div class="sub" style="margin-top:4px" data-i18n="sync.keyWarn"></div>
             </details>
           </div>
+          <details id="joinDetails" style="margin-top:6px"><summary data-i18n="sync.join">J'ai un code d'un autre appareil</summary>
+            <div class="row" style="margin-top:6px">
+              <input id="joinInput" class="grow" type="text" autocomplete="off" autocapitalize="characters"
+                     autocorrect="off" spellcheck="false" enterkeyhint="go" data-i18n-ph="sync.joinPh">
+              <button id="btnJoin" class="primary" data-i18n="sync.joinBtn">Relier</button>
+            </div>
+            <div class="sub" style="margin-top:4px" data-i18n="sync.joinNote"></div>
+            <div class="msg" id="joinMsg"></div>
+          </details>
         </details>
 
         <details style="margin-top:6px">

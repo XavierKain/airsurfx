@@ -6,7 +6,7 @@ import { state, loadLocal, save, snapshot, decodeShare, applyWing, setSuspended,
          mergeDocs, applyMerged, selRope, newId } from './store.js';
 import * as sync from './sync.js';
 import { map, fitAll, flyToRope, disarm } from './map.js';
-import { refresh, renderSync, runSync, collapse, setHint } from './ui.js';
+import { refresh, collapse, joinKey } from './ui.js';
 import { bus } from './bus.js';
 import { t, applyStatic } from './i18n.js';
 
@@ -16,6 +16,8 @@ const cleanUrl = () => history.replaceState(null, '', location.pathname + locati
 /* ---------- état local ---------- */
 applyStatic();                      // la langue avant tout affichage
 loadLocal();
+// fond les doublons déjà présents dans le carnet local (voir mergeDocs)
+applyMerged(mergeDocs({ ropes: state.ropes, deleted: state.deleted }, {}));
 if (!state.glide.vx) applyWing();
 
 /* ---------- consultation d'un lien partagé ----------
@@ -53,8 +55,11 @@ $('btnAdoptShared').addEventListener('click', () => {
   const copies = state.ropes.map(r => ({ ...r, id: newId(), updatedAt: Date.now() }));
   const base = { ropes: mine?.ropes || [], deleted: mine?.deleted || [] };
   setSuspended(false);
-  applyMerged(mergeDocs(base, { ropes: copies, deleted: [] }));
-  state.sel = copies[0]?.id || state.ropes[0]?.id || null;
+  // la fusion écarte les cordes reçues que j'avais déjà : pas de doublon
+  const m = mergeDocs(base, { ropes: copies, deleted: [] });
+  applyMerged(m);
+  const first = copies[0] && (m.alias.get(copies[0].id) || copies[0].id);
+  state.sel = first || state.ropes[0]?.id || null;
   mine = null;
   $('shared').classList.add('hide');
   cleanUrl();
@@ -66,13 +71,9 @@ $('btnAdoptShared').addEventListener('click', () => {
 $('btnDropShared').addEventListener('click', () => { leaveSharedMode(true); fitAll(); });
 
 /* ---------- appairage ---------- */
-async function adoptPairingKey(key) {
-  state.sync = { key, rev: 0, lastAt: 0 };
+function adoptPairingKey(key) {
   cleanUrl();
-  $('syncDetails').open = true;
-  renderSync();
-  await runSync();              // fusionne le carnet distant avec le local
-  fitAll();
+  joinKey(key);                 // fusionne le carnet distant avec le local
 }
 
 /* ---------- lecture du fragment ---------- */

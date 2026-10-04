@@ -321,12 +321,35 @@ export function mergeDocs(a, b) {
     const r = byId.get(id);
     if (r && at >= r.updatedAt) byId.delete(id);
   }
+
+  // Doublons : même corde sous deux identifiants. Le lien de partage recrée les
+  // cordes avec de nouveaux identifiants ; ouvert sur un appareil qui les avait
+  // déjà, ou adopté deux fois, il en faisait des copies que la synchro
+  // propageait ensuite partout. On garde la plus ancienne — choix déterministe,
+  // donc identique sur chaque appareil — et on enterre les autres.
+  const alias = new Map();          // identifiant retiré -> identifiant gardé
+  const bySig = new Map();
+  const ordered = [...byId.values()].sort((x, y) => x.createdAt - y.createdAt || (x.id < y.id ? -1 : 1));
+  for (const r of ordered) {
+    const sig = ropeSig(r), keep = bySig.get(sig);
+    if (!keep) { bySig.set(sig, r); continue; }
+    byId.delete(r.id);
+    alias.set(r.id, keep.id);
+    if (!deleted.has(r.id) || r.updatedAt > deleted.get(r.id)) deleted.set(r.id, r.updatedAt);
+  }
+
   const cutoff = Date.now() - PRUNE;
   return {
     ropes: [...byId.values()].sort((x, y) => x.createdAt - y.createdAt),
     deleted: [...deleted].filter(([, at]) => at > cutoff).map(([id, at]) => ({ id, at })),
+    alias,
   };
 }
+
+/** Signature d'une corde, à la précision du lien de partage (5 décimales, ~1 m) :
+    deux cordes de même signature sont la même corde. */
+export const ropeSig = r => [(+r.lat).toFixed(5), (+r.lng).toFixed(5), r.len, r.name || '',
+  r.wind.dir, r.wind.kt, r.h, r.pos, r.sector].join('|');
 
 /** Remplace le carnet local par le résultat d'une fusion, EN GARDANT les objets
     corde existants : la carte tient des références à ces objets dans ses
@@ -342,6 +365,9 @@ export function applyMerged(m) {
     return Object.assign(cur, n);
   });
   state.deleted = m.deleted;
+  // une corde fondue avec son doublon : la sélection suit la corde gardée
+  if (m.alias?.has(state.sel)) state.sel = m.alias.get(state.sel);
+  if (m.alias?.has(state.glide.ropeId)) state.glide.ropeId = m.alias.get(state.glide.ropeId);
   if (!state.ropes.some(r => r.id === state.sel)) state.sel = state.ropes[0]?.id || null;
   if (state.glide.ropeId && !state.ropes.some(r => r.id === state.glide.ropeId))
     state.glide.ropeId = null;

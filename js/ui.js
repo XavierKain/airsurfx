@@ -12,7 +12,7 @@ import { forecast, nearestSlot, slotLabel } from './wind.js';
 import * as sync from './sync.js';
 import { toSvg } from './qr.js';
 import { map, drawRopes, drawHandles, applySelectionStyles, scheduleGlide, flyToRope,
-         arm, disarm, SEG } from './map.js';
+         arm, disarm, SEG, fitAll } from './map.js';
 import * as dem from './dem.js';
 import { bus } from './bus.js';
 import * as locate from './locate.js';
@@ -587,10 +587,14 @@ $('btnShareOne').addEventListener('click', () => {
 
 /* ---------- synchro ---------- */
 
+let syncWasOn = null;
 export function renderSync() {
   const on = sync.validKey(state.sync.key);
   show($('syncOff'), !on);
   show($('syncOn'), on);
+  // sans synchro, « j'ai un code » est l'action probable : on l'ouvre d'office
+  if (on !== syncWasOn) { $('joinDetails').open = !on; syncWasOn = on; }
+  if (!on) { endPairCode(false); show($('pairBox'), false); }
   $('syncSummary').textContent = on
     ? (state.sync.lastAt
         ? t('sync.activeAt', { t: new Date(state.sync.lastAt).toLocaleString(
@@ -611,6 +615,70 @@ $('btnSyncOn').addEventListener('click', async () => {
   await runSync();
 });
 $('btnSyncNow').addEventListener('click', runSync);
+
+/* ---------- relier un appareil ---------- */
+
+const hhmm = d => d.toLocaleTimeString(lang === 'fr' ? 'fr-FR' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+let pairTimer = null, pairPoll = null;
+function endPairCode(expired) {
+  clearTimeout(pairTimer); clearInterval(pairPoll);
+  pairTimer = pairPoll = null;
+  if (expired) { show($('pairBox'), false); flash($('pairMsg'), t('sync.codeExpired'), 'msg', 8000); }
+}
+$('btnPairCode').addEventListener('click', async () => {
+  const btn = $('btnPairCode');
+  btn.disabled = true;
+  try {
+    const { code, ttl } = await sync.offerCode();
+    $('pairCode').textContent = code.slice(0, 3) + ' ' + code.slice(3);
+    $('pairExp').textContent = t('sync.codeExp', { t: hhmm(new Date(Date.now() + ttl * 1000)) });
+    show($('pairBox'), true);
+    endPairCode(false);
+    pairTimer = setTimeout(() => endPairCode(true), ttl * 1000);
+    // tant que le code est affiché, on guette l'arrivée des cordes de l'autre
+    // appareil : sinon elles n'apparaîtraient ici qu'à la prochaine synchro
+    pairPoll = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      sync.syncNow().then(r => { if (r.changed) refresh(); }).catch(() => {});
+    }, 8000);
+  } catch (e) {
+    flash($('pairMsg'), t('sync.failed', { err: e.message }), 'msg err', 8000);
+  } finally { btn.disabled = false; }
+});
+
+/** Relie cet appareil au carnet de clé `key` : le carnet local y est fusionné. */
+export async function joinKey(key) {
+  endPairCode(false); show($('pairBox'), false);
+  if (key !== state.sync.key) state.sync = { key, rev: 0, lastAt: 0 };
+  save(); renderSync();
+  $('syncDetails').open = true;
+  const msg = $('joinMsg');
+  msg.className = 'msg'; msg.textContent = t('sync.joining');
+  try {
+    const r = await sync.syncNow();
+    $('joinDetails').open = false;
+    flash($('syncMsg'), t('sync.joined', { n: r.ropes }));
+    msg.textContent = '';
+    renderSync(); refresh(); fitAll();
+  } catch (e) {
+    flash(msg, t('sync.failed', { err: e.message }), 'msg err', 8000);
+  }
+}
+async function joinFromInput() {
+  const input = $('joinInput'), msg = $('joinMsg');
+  const p = sync.parsePairInput(input.value);
+  if (!p) { flash(msg, t('sync.joinBad'), 'msg err', 6000); return; }
+  $('btnJoin').disabled = true;
+  try {
+    const key = p.key || await sync.claimCode(p.code);
+    input.value = '';
+    await joinKey(key);
+  } catch (e) {
+    flash(msg, t('sync.joinFailed', { err: e.message }), 'msg err', 8000);
+  } finally { $('btnJoin').disabled = false; }
+}
+$('btnJoin').addEventListener('click', joinFromInput);
+$('joinInput').addEventListener('keydown', e => { if (e.key === 'Enter') joinFromInput(); });
 $('btnSyncOff').addEventListener('click', () => {
   if (!confirm(t('sync.confirmForget'))) return;
   sync.forgetKey(); renderSync();

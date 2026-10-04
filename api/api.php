@@ -11,11 +11,23 @@
  * carnet. C'est le bon compromis pour un carnet de spots, pas pour des
  * données sensibles.
  *
- * Deux routes :
+ * Routes :
  *   GET  api.php?op=pull&key=…            → {rev, doc}
  *   POST api.php?op=push  {key, doc, rev} → {rev}  ou 409 {rev, doc} si le
  *                                            serveur a bougé (le client fusionne
  *                                            et rejoue)
+ *   POST api.php?op=offer {key}           → {code, ttl}  code d'appairage court
+ *   POST api.php?op=claim {code}          → {key}        usage unique
+ *
+ * Pourquoi un code court : sur iPhone, l'app ajoutée à l'écran d'accueil a son
+ * propre stockage, séparé de Safari, et un lien ou un QR s'ouvre TOUJOURS dans
+ * Safari. Le seul moyen de faire entrer la clé dans l'app est de la taper — six
+ * caractères plutôt que vingt-six.
+ *
+ * Le code n'est jamais stocké : le fichier est nommé par son SHA-256, et la clé
+ * y est chiffrée avec une clé dérivée du code. Il expire en 10 minutes, sert
+ * une fois, et les essais ratés sont limités par adresse IP — 2^30 codes
+ * possibles contre 20 essais par quart d'heure.
  */
 
 declare(strict_types=1);
@@ -25,6 +37,11 @@ const MAX_BYTES  = 512 * 1024;     // un carnet raisonnable pèse quelques Ko
 const MAX_DOCS   = 5000;           // garde-fou disque
 const MIN_WRITE_INTERVAL = 1.0;    // secondes entre deux écritures d'un même carnet
 const KEY_RE     = '/^[0-9A-HJ-NP-TV-Z]{26}$/';   // base32 Crockford, sans I L O U
+const PAIR_TTL   = 600;            // secondes de validité d'un code d'appairage
+const PAIR_LEN   = 6;
+const PAIR_MAX_FAILS = 20;         // essais ratés par IP …
+const PAIR_WINDOW    = 900;        // … sur cette fenêtre, en secondes
+const CROCKFORD  = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -74,13 +91,82 @@ $op  = $_GET['op'] ?? '';
 $key = $_GET['key'] ?? '';
 $body = null;
 
-if ($op === 'push') {
+if ($op === 'push' || $op === 'offer' || $op === 'claim') {
     $raw = file_get_contents('php://input');
     if ($raw === false || strlen($raw) > MAX_BYTES)
         fail(413, 'carnet trop volumineux (max ' . (MAX_BYTES / 1024) . ' Ko)');
     $body = json_decode($raw, true);
     if (!is_array($body)) fail(400, 'JSON invalide');
     $key = (string)($body['key'] ?? '');
+}
+
+function ensureDir(string $dir): void {
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir))
+        fail(500, 'stockage indisponible');
+}
+
+/* ---------- appairage par code court ---------- */
+
+/** saisie humaine → code canonique : majuscules, sans séparateurs, et les
+    confusions usuelles de Crockford (O→0, I/L→1) */
+function normCode(string $c): string {
+    $c = strtoupper(preg_replace('/[\s\-·.]/u', '', $c));
+    return strtr($c, ['O' => '0', 'I' => '1', 'L' => '1']);
+}
+function pairFile(string $code): string { return DATA_DIR . '/pair/' . hash('sha256', 'code|' . $code) . '.json'; }
+function pairSecret(string $code): string { return hash('sha256', 'airsurfx-pair|' . $code, true); }
+
+function purgePairs(): void {
+    $now = time();
+    foreach (glob(DATA_DIR . '/pair/*.json') ?: [] as $f) {
+        $j = json_decode((string)@file_get_contents($f), true);
+        $limit = str_starts_with(basename($f), 'ip-') ? ($j['since'] ?? 0) + PAIR_WINDOW : ($j['exp'] ?? 0);
+        if ($limit < $now) @unlink($f);
+    }
+}
+
+if ($op === 'offer' || $op === 'claim') {
+    ensureDir(DATA_DIR . '/pair');
+    if (!is_file(DATA_DIR . '/.htaccess'))
+        @file_put_contents(DATA_DIR . '/.htaccess', "Require all denied\n");
+    purgePairs();
+
+    if ($op === 'offer') {
+        if (!preg_match(KEY_RE, $key)) fail(400, 'clé de synchro invalide');
+        do {
+            $code = '';
+            for ($i = 0; $i < PAIR_LEN; $i++) $code .= CROCKFORD[random_int(0, 31)];
+            $file = pairFile($code);
+        } while (is_file($file));
+        $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+        $box = sodium_crypto_secretbox($key, $nonce, pairSecret($code));
+        @file_put_contents($file, json_encode(['exp' => time() + PAIR_TTL,
+            'n' => base64_encode($nonce), 'b' => base64_encode($box)]), LOCK_EX);
+        @chmod($file, 0600);
+        echo json_encode(['code' => $code, 'ttl' => PAIR_TTL]);
+        exit;
+    }
+
+    // claim
+    $ipFile = DATA_DIR . '/pair/ip-' . hash('sha256', $_SERVER['REMOTE_ADDR'] ?? '') . '.json';
+    $ip = json_decode((string)@file_get_contents($ipFile), true) ?: ['n' => 0, 'since' => time()];
+    if ($ip['n'] >= PAIR_MAX_FAILS) fail(429, 'trop d\'essais, réessaie dans un quart d\'heure');
+
+    $code = normCode((string)($body['code'] ?? ''));
+    $file = pairFile($code);
+    $j = preg_match('/^[0-9A-HJ-NP-TV-Z]{' . PAIR_LEN . '}$/', $code) && is_file($file)
+        ? json_decode((string)@file_get_contents($file), true) : null;
+    $key = (is_array($j) && ($j['exp'] ?? 0) >= time())
+        ? sodium_crypto_secretbox_open(base64_decode($j['b'] ?? ''), base64_decode($j['n'] ?? ''), pairSecret($code))
+        : false;
+    if ($key === false || !preg_match(KEY_RE, $key)) {
+        $ip['n']++;
+        @file_put_contents($ipFile, json_encode($ip), LOCK_EX);
+        fail(404, 'code inconnu ou expiré');
+    }
+    @unlink($file);                          // usage unique
+    echo json_encode(['key' => $key]);
+    exit;
 }
 
 if (!preg_match(KEY_RE, $key)) fail(400, 'clé de synchro invalide');
